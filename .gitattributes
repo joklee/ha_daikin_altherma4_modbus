@@ -1,0 +1,2 @@
+# Keep JSON files (including translation catalogues) LF-only on every platform.
+*.json text eol=lf

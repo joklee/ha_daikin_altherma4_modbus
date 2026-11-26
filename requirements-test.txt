@@ -1,5 +1,17 @@
 # Test requirements for Daikin Altherma 4 Modbus integration
-# Install with: pip install -r requirements-test.txt
+#
+# The HA-backed test suite requires Home Assistant 2026.11+, but
+# pytest-homeassistant-custom-component still pins 2026.10.4. Use the full
+# development setup instead, which performs the required override + harness
+# patch:
+#
+#   make install-test-env
+#   # or: pip install -r requirements-dev.txt
+#   #     pip install --upgrade "homeassistant>=2026.11.0,<2026.12"
+#   #     python scripts/patch_phacc_ha2026_11.py
+#
+# Installing only this file leaves HA 2026.10.4 installed; pytest then stops
+# with setup instructions instead of failing with misleading API errors.
 
 # Core testing framework
 pytest>=7.0.0

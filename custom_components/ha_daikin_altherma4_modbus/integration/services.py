@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+import weakref
 from datetime import timedelta
 
 try:
@@ -90,8 +91,13 @@ _DHW_STATE_KEY_PREFIX = f"{DOMAIN}.dhw_single_heatup"
 _SINGLE_HEATUP_TASKS: dict = {}
 
 # Per-entry locks serializing start/cancel of single heat-up runs so the
-# "already running" check and task registration are atomic.
-_SINGLE_HEATUP_LOCKS: dict = {}
+# "already running" check and task registration are atomic. The locks are
+# held weakly: callers (including tasks waiting for a lock) keep their own
+# strong reference, so idle locks disappear with their config entry instead
+# of accumulating for the lifetime of the Home Assistant process.
+_SINGLE_HEATUP_LOCKS: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
 
 
 def _single_heatup_lock(config_entry_id: str) -> asyncio.Lock:

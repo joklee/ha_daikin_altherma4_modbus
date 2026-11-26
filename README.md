@@ -822,9 +822,15 @@ Removing this integration does not modify any settings on your Daikin Altherma 4
 
 ### Development Setup
 
+The test suite requires **Home Assistant 2026.11+**. `make install-test-env`
+installs the dependencies, overrides the HA version pinned by
+`pytest-homeassistant-custom-component`, and applies the temporary harness
+patch for HA 2026.11. Pytest refuses to start on an older HA version with
+setup instructions instead of reporting misleading API errors.
+
 ```bash
-# Install test dependencies
-pip install -r requirements-test.txt
+# Install the HA 2026.11 test environment (required)
+make install-test-env
 
 # Run tests
 make test-unit
