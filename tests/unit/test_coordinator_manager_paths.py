@@ -27,7 +27,7 @@ def _coordinator(
     return coordinator
 
 
-def _manager(normal=None, slow=None):
+def _manager(normal=None, slow=None, broker=None):
     manager = CoordinatorManager.__new__(CoordinatorManager)
     manager.normal_coordinator = normal or _coordinator()
     manager.slow_coordinator = slow or _coordinator()
@@ -35,35 +35,40 @@ def _manager(normal=None, slow=None):
         "normal": manager.normal_coordinator,
         "slow": manager.slow_coordinator,
     }
-    manager.io_lock = asyncio.Lock()
+    manager.broker = broker or SimpleNamespace(
+        shutdown=AsyncMock(),
+        reconnect=AsyncMock(),
+        diagnostics_snapshot=AsyncMock(return_value=(None, {"input": {}}, {})),
+    )
     manager.get_all_data = MagicMock(return_value={"a": 1})
     return manager
 
 
-async def test_shutdown_disconnects_connected_clients():
-    client = SimpleNamespace(connected=True, disconnect=AsyncMock())
-    manager = _manager(
-        normal=_coordinator(shutdown=AsyncMock(), client=client),
-        slow=_coordinator(client=SimpleNamespace(connected=False)),
-    )
+async def test_shutdown_delegates_disconnect_to_broker():
+    manager = _manager()
     await manager.async_shutdown(disconnect_clients=True)
-    client.disconnect.assert_awaited_once()
+    manager.broker.shutdown.assert_awaited_once_with(True)
 
 
 async def test_shutdown_skips_disconnect_when_not_requested():
-    client = SimpleNamespace(connected=True, disconnect=AsyncMock())
-    manager = _manager(normal=_coordinator(client=client))
+    manager = _manager()
     await manager.async_shutdown(disconnect_clients=False)
-    client.disconnect.assert_not_called()
+    manager.broker.shutdown.assert_awaited_once_with(False)
 
 
-async def test_shutdown_without_client_and_with_failing_shutdown():
+async def test_shutdown_with_failing_coordinator_and_broker():
     async def boom():
         raise RuntimeError("shutdown failed")
 
+    broker = SimpleNamespace(
+        shutdown=AsyncMock(side_effect=RuntimeError("broker failed")),
+        reconnect=AsyncMock(),
+        diagnostics_snapshot=AsyncMock(),
+    )
     manager = _manager(
         normal=_coordinator(shutdown=boom, client=None),
         slow=_coordinator(),
+        broker=broker,
     )
     await manager.async_shutdown(disconnect_clients=True)
 
@@ -131,19 +136,25 @@ async def test_get_coordinator_and_delegates():
 
 async def test_refresh_connection_success_and_failure():
     manager = _manager()
-    manager.normal_coordinator.data_manager.refresh_connection = AsyncMock()
-    manager.slow_coordinator.data_manager.refresh_connection = AsyncMock()
     await manager.refresh_connection()
+    manager.broker.reconnect.assert_awaited_once()
+    manager.normal_coordinator.async_request_refresh.assert_awaited_once()
+    manager.slow_coordinator.async_request_refresh.assert_awaited_once()
 
-    manager.normal_coordinator.data_manager.refresh_connection = AsyncMock(
-        side_effect=OSError("down")
-    )
+    manager.broker.reconnect = AsyncMock(side_effect=OSError("down"))
     try:
         await manager.refresh_connection()
     except OSError:
         pass
     else:
         raise AssertionError("expected OSError")
+
+
+async def test_diagnostics_snapshot_delegates_to_broker():
+    manager = _manager()
+    result = await manager.diagnostics_snapshot()
+    assert result == (None, {"input": {}}, {})
+    manager.broker.diagnostics_snapshot.assert_awaited_once()
 
 
 async def test_write_proxy_fires_event_only_on_result():
@@ -169,9 +180,8 @@ async def test_write_proxy_fires_event_only_on_result():
     assert hass.bus.async_fire.call_count == 2
 
 
-async def test_write_proxy_reads_under_shared_io_lock():
-    """Direct reads use the same lock as writes and delegate to slow data."""
-    lock = asyncio.Lock()
+async def test_write_proxy_reads_delegate_to_data_manager():
+    """Direct reads go through the data manager, which owns the lock."""
     read_holding = AsyncMock(return_value=4800)
     read_coil = AsyncMock(return_value=True)
     normal = _coordinator()
@@ -180,19 +190,12 @@ async def test_write_proxy_reads_under_shared_io_lock():
         read_holding_register=read_holding,
         read_coil_register=read_coil,
     )
-    proxy = UnifiedWriteProxy(normal, slow, lock)
+    proxy = UnifiedWriteProxy(normal, slow)
 
     assert await proxy.read_holding_register("holding_16") == 4800
     read_holding.assert_awaited_once_with("holding_16")
     assert await proxy.read_coil_register("coil_1") is True
     read_coil.assert_awaited_once_with("coil_1")
-
-    await lock.acquire()
-    task = asyncio.create_task(proxy.read_holding_register("holding_16"))
-    await asyncio.sleep(0)
-    assert read_holding.await_count == 1
-    lock.release()
-    assert await task == 4800
 
 
 async def test_write_proxy_delegates_write_transaction_to_data_manager():
@@ -203,7 +206,6 @@ async def test_write_proxy_delegates_write_transaction_to_data_manager():
     not hold the shared lock itself - asyncio.Lock is not reentrant and a
     nested acquire would deadlock.
     """
-    lock = asyncio.Lock()
     write = AsyncMock(return_value=True)
     normal = _coordinator()
     normal.hass = SimpleNamespace(bus=SimpleNamespace(async_fire=MagicMock()))
@@ -212,31 +214,25 @@ async def test_write_proxy_delegates_write_transaction_to_data_manager():
         write_holding_register=write,
         write_coil_register=write,
     )
-    proxy = UnifiedWriteProxy(normal, slow, lock)
+    proxy = UnifiedWriteProxy(normal, slow)
 
-    await lock.acquire()
-    task = asyncio.create_task(proxy.write_holding_register("holding_3", 1))
-    await asyncio.sleep(0)
-    # The proxy itself does not wait on the lock; the data manager's write
-    # transaction does.
+    assert await proxy.write_holding_register("holding_3", 1) is True
     write.assert_awaited_once_with("holding_3", 1)
 
-    lock.release()
-    assert await task is True
 
-
-def test_manager_creates_one_shared_io_lock(monkeypatch):
-    """Both coordinators receive the same integration-wide I/O lock."""
+def test_manager_shares_one_io_between_data_managers(monkeypatch):
+    """Both data managers receive the exact same integration-wide ModbusIO."""
     from custom_components.ha_daikin_altherma4_modbus.integration import (
         coordinator_manager as manager_module,
     )
 
-    locks = []
+    seen = []
 
     class FakeCoordinator:
-        def __init__(self, *args, io_lock=None, **kwargs):
-            self.io_lock = io_lock
-            locks.append(io_lock)
+        def __init__(self, hass, data_manager, scan_interval):
+            self.data_manager = data_manager
+            self.scan_interval = scan_interval
+            seen.append((data_manager, scan_interval))
 
     monkeypatch.setattr(
         manager_module, "DaikinAlthermaNormalCoordinator", FakeCoordinator
@@ -247,43 +243,34 @@ def test_manager_creates_one_shared_io_lock(monkeypatch):
 
     manager = CoordinatorManager(SimpleNamespace(), "host", 502)
 
-    assert manager.io_lock is not None
-    assert manager.normal_coordinator.io_lock is manager.io_lock
-    assert manager.slow_coordinator.io_lock is manager.io_lock
-    assert locks == [manager.io_lock, manager.io_lock]
+    normal_data_manager = manager.normal_coordinator.data_manager
+    slow_data_manager = manager.slow_coordinator.data_manager
+    assert normal_data_manager.io is manager.io
+    assert slow_data_manager.io is manager.io
+    assert normal_data_manager.io is slow_data_manager.io
+    assert manager.broker.io is manager.io
+    assert seen == [(normal_data_manager, 10), (slow_data_manager, 600)]
 
 
-async def test_normal_poll_holds_shared_io_lock():
-    """A coordinator poll holds the shared lock across all its reads."""
+async def test_normal_poll_delegates_to_data_manager():
+    """A coordinator poll delegates the whole transaction to the data manager."""
     from custom_components.ha_daikin_altherma4_modbus.integration.coordinator import (
         DaikinAlthermaNormalCoordinator,
     )
 
-    lock = asyncio.Lock()
     coordinator = DaikinAlthermaNormalCoordinator.__new__(
         DaikinAlthermaNormalCoordinator
     )
-    coordinator.io_lock = lock
     coordinator.data = {}
     coordinator._consecutive_failures = 0
     coordinator._unavailable_logged = False
     coordinator._connection_issue_created = False
 
-    async def fetch_input():
-        assert lock.locked()
-        return {"input_40": 1}
-
-    async def fetch_discrete():
-        assert lock.locked()
-        return {}
-
-    coordinator.data_manager = SimpleNamespace(
-        fetch_input_registers_data=fetch_input,
-        fetch_discrete_inputs_data=fetch_discrete,
-    )
+    poll_normal = AsyncMock(return_value={"input_40": 1})
+    coordinator.data_manager = SimpleNamespace(poll_normal=poll_normal)
 
     assert await coordinator._async_update_data() == {"input_40": 1}
-    assert not lock.locked()
+    poll_normal.assert_awaited_once()
 
 
 def _unified(manager=None):

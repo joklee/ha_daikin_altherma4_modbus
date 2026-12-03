@@ -1,12 +1,12 @@
 """Facade data manager composed of transport/session, repository and mapping layers."""
 
-import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
 from ..common.helpers import to_signed_16bit
+from ..modbus.io import ModbusIO
 from ..modbus.register_repository import ModbusRegisterRepository
 from ..modbus.transport_session import ModbusTransportSession
 from .data_types import StateData
@@ -50,15 +50,11 @@ class ModbusDataManager:
 
     host: str
     port: int
+    io: ModbusIO
     demo_mode: bool = False
     hass: Any | None = None
     entry: Any | None = None
     unit_id: int | None = None
-    # Shared integration-wide I/O lock. Write transactions (Modbus write +
-    # verifying read-back + cache update) acquire it internally so the
-    # sequence is atomic even for callers that bypass UnifiedWriteProxy.
-    # Bulk poll paths keep acquiring it in the coordinators instead.
-    io_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     _session: ModbusTransportSession = field(init=False)
     _repository: ModbusRegisterRepository = field(init=False)
@@ -171,6 +167,10 @@ class ModbusDataManager:
 
     async def fetch_input_registers_data(self) -> StateData:
         """Fetch only input registers."""
+        async with self.io.atomic("fetch input registers"):
+            return await self._fetch_input_registers_data_locked()
+
+    async def _fetch_input_registers_data_locked(self) -> StateData:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
@@ -187,6 +187,10 @@ class ModbusDataManager:
 
     async def fetch_discrete_inputs_data(self) -> StateData:
         """Fetch only discrete inputs."""
+        async with self.io.atomic("fetch discrete inputs"):
+            return await self._fetch_discrete_inputs_data_locked()
+
+    async def _fetch_discrete_inputs_data_locked(self) -> StateData:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
@@ -204,6 +208,10 @@ class ModbusDataManager:
 
     async def fetch_coils_data(self) -> StateData:
         """Fetch only coils."""
+        async with self.io.atomic("fetch coils"):
+            return await self._fetch_coils_data_locked()
+
+    async def _fetch_coils_data_locked(self) -> StateData:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
@@ -218,6 +226,10 @@ class ModbusDataManager:
 
     async def fetch_holding_registers_data(self) -> StateData:
         """Fetch only holding registers."""
+        async with self.io.atomic("fetch holding registers"):
+            return await self._fetch_holding_registers_data_locked()
+
+    async def _fetch_holding_registers_data_locked(self) -> StateData:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
@@ -234,6 +246,10 @@ class ModbusDataManager:
 
     async def refresh_holding_registers(self) -> StateData:
         """Refresh holding registers for interval updates."""
+        async with self.io.atomic("refresh holding registers"):
+            return await self._refresh_holding_registers_locked()
+
+    async def _refresh_holding_registers_locked(self) -> StateData:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
@@ -249,6 +265,10 @@ class ModbusDataManager:
 
     async def refresh_coils(self) -> StateData:
         """Refresh coils for interval updates."""
+        async with self.io.atomic("refresh coils"):
+            return await self._refresh_coils_locked()
+
+    async def _refresh_coils_locked(self) -> StateData:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
@@ -262,6 +282,10 @@ class ModbusDataManager:
 
     async def refresh_all_data(self) -> StateData:
         """Refresh all Modbus data for interval updates."""
+        async with self.io.atomic("refresh all data"):
+            return await self._refresh_all_data_locked()
+
+    async def _refresh_all_data_locked(self) -> StateData:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
@@ -280,6 +304,10 @@ class ModbusDataManager:
 
     async def fetch_all_data(self) -> StateData:
         """Fetch all Modbus data and return structured data dictionary."""
+        async with self.io.atomic("fetch all data"):
+            return await self._fetch_all_data_locked()
+
+    async def _fetch_all_data_locked(self) -> StateData:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
@@ -294,6 +322,20 @@ class ModbusDataManager:
         self.previous_data.update(data)
         _LOGGER.debug("All registers read in %.3fs", time.time() - start_time)
         return data
+
+    async def poll_normal(self) -> StateData:
+        """Fetch input and discrete registers as one atomic poll."""
+        async with self.io.atomic("poll normal"):
+            data = await self._fetch_input_registers_data_locked()
+            data.update(await self._fetch_discrete_inputs_data_locked())
+            return data
+
+    async def poll_slow(self) -> StateData:
+        """Fetch coils and holding registers as one atomic poll."""
+        async with self.io.atomic("poll slow"):
+            data = await self._refresh_coils_locked()
+            data.update(await self._refresh_holding_registers_locked())
+            return data
 
     async def _fetch_all_register_data(self) -> StateData:
         """Common method to fetch all register groups."""
@@ -429,12 +471,18 @@ class ModbusDataManager:
     async def read_holding_register(self, register_name: str | int) -> int | None:
         """Read one holding register directly from the device."""
         register_name = _canonical_register_name(register_name, "holding")
-        return await self._repository.read_holding_register(register_name)
+        return await self.io.execute(
+            f"read {register_name}",
+            lambda: self._repository.read_holding_register(register_name),
+        )
 
     async def read_coil_register(self, register_name: str | int) -> bool | None:
         """Read one coil directly from the device."""
         register_name = _canonical_register_name(register_name, "coil")
-        return await self._repository.read_coil_register(register_name)
+        return await self.io.execute(
+            f"read {register_name}",
+            lambda: self._repository.read_coil_register(register_name),
+        )
 
     async def write_holding_register(self, register_name: str | int, value: int) -> Any:
         """Write to a holding register and cache the device read-back.
@@ -444,7 +492,7 @@ class ModbusDataManager:
         make the read-back observe a value belonging to a different operation.
         """
         register_name = _canonical_register_name(register_name, "holding")
-        async with self.io_lock:
+        async with self.io.atomic(f"write {register_name}"):
             result = await self._repository.write_holding_register(register_name, value)
             if result is not None:
                 actual = await self._read_back_register(
@@ -460,7 +508,7 @@ class ModbusDataManager:
         See :meth:`write_holding_register` for the transaction semantics.
         """
         register_name = _canonical_register_name(register_name, "coil")
-        async with self.io_lock:
+        async with self.io.atomic(f"write {register_name}"):
             result = await self._repository.write_coil_register(register_name, value)
             if result is not None:
                 actual = await self._read_back_register(
@@ -472,9 +520,13 @@ class ModbusDataManager:
 
     async def refresh_connection(self) -> None:
         """Refresh the Modbus connection by reconnecting the transport session."""
+        async with self.io.atomic("refresh connection"):
+            await self._reconnect_locked()
+
+    async def _reconnect_locked(self) -> None:
+        """Reconnect while the caller already holds the I/O lock."""
         _LOGGER.debug("Refreshing Modbus connection in data manager")
         try:
-            # Reconnect the transport session
             await self._session.reconnect_with_new_client()
             _LOGGER.debug("Successfully refreshed Modbus connection in data manager")
         except Exception as err:
@@ -483,11 +535,58 @@ class ModbusDataManager:
             )
             raise
 
+    async def reconnect_locked(self) -> None:
+        """Reconnect inside an existing cross-data-manager transaction."""
+        await self._reconnect_locked()
+
+    async def disconnect_locked(self) -> None:
+        """Disconnect the transport while the caller holds the I/O lock."""
+        client = self._session.client
+        if client is not None and bool(getattr(client, "connected", False)):
+            await client.disconnect()
+        self._session.client = None
+
+    @property
+    def is_connected(self) -> bool:
+        """Whether the transport currently holds a connected client."""
+        client = self._session.client
+        return client is not None and bool(getattr(client, "connected", False))
+
     async def read_raw_snapshot(
         self,
     ) -> tuple[dict[str, dict[int, int | bool]], dict[str, str]]:
         """Read all four spaces raw (snapshot for the diagnostics download)."""
-        return await self._repository.read_raw_snapshot()
+        return await self.io.execute(
+            "read raw snapshot", self._repository.read_raw_snapshot
+        )
+
+    async def diagnostics_snapshot(
+        self,
+    ) -> tuple[str | None, dict[str, dict[int, int | bool]], dict[str, str]]:
+        """Read version and raw snapshot as one atomic diagnostics operation."""
+        async with self.io.atomic("diagnostics"):
+            return await self.diagnostics_snapshot_locked()
+
+    async def diagnostics_snapshot_locked(
+        self,
+    ) -> tuple[str | None, dict[str, dict[int, int | bool]], dict[str, str]]:
+        """Collect version and raw snapshot while the I/O lock is held."""
+        failed: dict[str, str] = {}
+        version = self._repository.register_version
+        if version is None:
+            try:
+                version = await self._repository.detect_register_version()
+            except Exception as err:
+                failed["register_version"] = f"{type(err).__name__}: {err}"
+        if version is None:
+            version = self._repository.register_version
+        try:
+            spaces, space_failed = await self._repository.read_raw_snapshot()
+        except Exception as err:
+            failed["snapshot"] = f"{type(err).__name__}: {err}"
+            spaces, space_failed = {}, {}
+        failed.update(space_failed)
+        return version, spaces, failed
 
     @property
     def register_version(self) -> str | None:
@@ -496,7 +595,9 @@ class ModbusDataManager:
 
     async def detect_register_version(self) -> str | None:
         """Probe version-discriminating registers once (cached thereafter)."""
-        return await self._repository.detect_register_version()
+        return await self.io.execute(
+            "detect register version", self._repository.detect_register_version
+        )
 
     def _update_last_triggered(self, data: StateData):
         """Update last-triggered calculated sensors."""

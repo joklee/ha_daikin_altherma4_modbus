@@ -8,6 +8,9 @@ from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from ..core.const import DOMAIN
+from ..core.data_manager import ModbusDataManager
+from ..modbus.io import ModbusIO
+from ..modbus.io_broker import ModbusIOBroker
 from .coordinator import DaikinAlthermaNormalCoordinator, DaikinAlthermaSlowCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,32 +45,34 @@ class CoordinatorManager:
         self.entry = entry
         self.unit_id = unit_id
 
-        # One I/O lock for the whole integration. Both coordinators and the
-        # write proxy share it so polling and writes never overlap on the
-        # physical Modbus connection.
-        self.io_lock = asyncio.Lock()
+        # One I/O lock for the whole integration. Every regular physical
+        # request (polls, writes, read-backs, reconnect, diagnostics) runs
+        # through this primitive. Both data managers receive this exact
+        # instance; they never create their own lock.
+        self.io = ModbusIO()
 
-        # Create coordinators
+        normal_data_manager = ModbusDataManager(
+            host, port, self.io, demo_mode, hass, entry, unit_id
+        )
+        slow_data_manager = ModbusDataManager(
+            host, port, self.io, demo_mode, hass, entry, unit_id
+        )
+
+        # Create coordinators over the manager-owned data managers.
         self.normal_coordinator = DaikinAlthermaNormalCoordinator(
             hass,
-            host,
-            port,
+            normal_data_manager,
             normal_interval,
-            demo_mode,
-            entry,
-            unit_id,
-            io_lock=self.io_lock,
         )
         self.slow_coordinator = DaikinAlthermaSlowCoordinator(
             hass,
-            host,
-            port,
+            slow_data_manager,
             slow_interval,
-            demo_mode,
-            entry,
-            unit_id,
-            io_lock=self.io_lock,
         )
+
+        # Cross-data-manager compositions (reconnect, diagnostics, shutdown)
+        # run inside one explicit transaction owned by the broker.
+        self.broker = ModbusIOBroker(self.io, normal_data_manager, slow_data_manager)
 
         self.coordinators = {
             "normal": self.normal_coordinator,
@@ -92,16 +97,15 @@ class CoordinatorManager:
             try:
                 if hasattr(coordinator, "async_shutdown"):
                     await coordinator.async_shutdown()
-
-                data_manager = getattr(coordinator, "data_manager", None)
-                client = getattr(data_manager, "client", None)
-
-                if disconnect_clients and client is not None and client.connected:
-                    await client.disconnect()
-
                 _LOGGER.info("%s coordinator shutdown completed", name)
             except Exception as e:
                 _LOGGER.warning("%s coordinator shutdown failed: %s", name, e)
+
+        # Both transports are disconnected inside one shared transaction.
+        try:
+            await self.broker.shutdown(disconnect_clients)
+        except Exception as e:
+            _LOGGER.warning("Modbus shutdown failed: %s", e)
 
     def get_coordinator(self, coordinator_type: str):
         """Get a specific coordinator by type."""
@@ -298,15 +302,12 @@ class CoordinatorManager:
             await coordinator.async_request_refresh()
 
     async def refresh_connection(self) -> None:
-        """Refresh the Modbus connection by reconnecting all coordinators."""
+        """Refresh the Modbus connection by reconnecting both transports."""
         _LOGGER.debug("Refreshing Modbus connection for all coordinators")
         try:
-            # Reconnect under the shared I/O lock so no poll or write can
-            # race the reconnect. Refresh requests are scheduled only after
-            # the lock is released (the coordinators acquire it themselves).
-            async with self.io_lock:
-                await self.normal_coordinator.data_manager.refresh_connection()
-                await self.slow_coordinator.data_manager.refresh_connection()
+            # The broker holds the shared lock across both reconnects so no
+            # poll or write can race them.
+            await self.broker.reconnect()
 
             # Trigger data refresh after reconnection
             await self.async_request_refresh_all()
@@ -316,6 +317,12 @@ class CoordinatorManager:
             _LOGGER.error("Failed to refresh Modbus connection: %s", err)
             raise
 
+    async def diagnostics_snapshot(
+        self,
+    ) -> tuple[str | None, dict[str, dict[int, int | bool]], dict[str, str]]:
+        """Return the raw diagnostics snapshot under the shared I/O lock."""
+        return await self.broker.diagnostics_snapshot()
+
 
 class UnifiedWriteProxy:
     """Write operations routed through source coordinators plus refresh."""
@@ -324,11 +331,9 @@ class UnifiedWriteProxy:
         self,
         normal_coordinator: DaikinAlthermaNormalCoordinator,
         slow_coordinator: DaikinAlthermaSlowCoordinator,
-        io_lock: asyncio.Lock | None = None,
     ):
         self._normal_coordinator = normal_coordinator
         self._slow_coordinator = slow_coordinator
-        self._io_lock = io_lock if io_lock is not None else asyncio.Lock()
 
     @property
     def register_version(self) -> str | None:
@@ -357,18 +362,16 @@ class UnifiedWriteProxy:
         )
 
     async def read_holding_register(self, register_name: str) -> int | None:
-        """Read one holding register directly, serialized with writes."""
-        async with self._io_lock:
-            return await self._slow_coordinator.data_manager.read_holding_register(
-                register_name
-            )
+        """Read one holding register directly; the data manager serializes."""
+        return await self._slow_coordinator.data_manager.read_holding_register(
+            register_name
+        )
 
     async def read_coil_register(self, register_name: str) -> bool | None:
-        """Read one coil directly, serialized with writes."""
-        async with self._io_lock:
-            return await self._slow_coordinator.data_manager.read_coil_register(
-                register_name
-            )
+        """Read one coil directly; the data manager serializes."""
+        return await self._slow_coordinator.data_manager.read_coil_register(
+            register_name
+        )
 
     async def write_holding_register(self, register_name: str, value: int) -> Any:
         """Write a holding register and fire domain event.
@@ -416,9 +419,7 @@ class UnifiedCoordinator(DataUpdateCoordinator):
         self.manager = manager
         self.normal_coordinator = normal_coordinator
         self.slow_coordinator = slow_coordinator
-        self.data_manager = UnifiedWriteProxy(
-            normal_coordinator, slow_coordinator, manager.io_lock
-        )
+        self.data_manager = UnifiedWriteProxy(normal_coordinator, slow_coordinator)
         self._unsubscribers: list = []
         self._refresh_tasks: set[asyncio.Task[Any]] = set()
 

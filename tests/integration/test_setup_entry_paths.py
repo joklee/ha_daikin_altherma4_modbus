@@ -251,10 +251,7 @@ async def test_coordinator_failure_creates_repair_issue(
 
     coordinator = entry.runtime_data.normal_coordinator
     coordinator.data_manager = SimpleNamespace(
-        fetch_input_registers_data=AsyncMock(
-            side_effect=ModbusConnectionException("dead gateway")
-        ),
-        fetch_discrete_inputs_data=AsyncMock(return_value={}),
+        poll_normal=AsyncMock(side_effect=ModbusConnectionException("dead gateway")),
     )
     registry = async_get_issue_registry(hass)
     issue_id = (DOMAIN, f"connection_lost_{entry.entry_id}")
@@ -272,8 +269,7 @@ async def test_coordinator_failure_creates_repair_issue(
 
     # Recovery clears the issue and resets the flags.
     coordinator.data_manager = SimpleNamespace(
-        fetch_input_registers_data=AsyncMock(return_value={"input_40": {}}),
-        fetch_discrete_inputs_data=AsyncMock(return_value={}),
+        poll_normal=AsyncMock(return_value={"input_40": {}}),
     )
     await coordinator.async_refresh()
     assert coordinator.last_update_success is True
@@ -290,17 +286,13 @@ async def test_slow_coordinator_failure_paths(hass, enable_custom_integrations):
 
     coordinator = entry.runtime_data.slow_coordinator
     coordinator.data_manager = SimpleNamespace(
-        refresh_coils=AsyncMock(side_effect=ModbusConnectionException("dead gateway")),
-        refresh_holding_registers=AsyncMock(return_value={}),
+        poll_slow=AsyncMock(side_effect=ModbusConnectionException("dead gateway")),
     )
     await coordinator.async_refresh()
     assert coordinator.last_update_success is False
 
     coordinator.data_manager = SimpleNamespace(
-        refresh_coils=AsyncMock(return_value={}),
-        refresh_holding_registers=AsyncMock(
-            side_effect=ModbusInvalidAddressException("no block")
-        ),
+        poll_slow=AsyncMock(side_effect=ModbusInvalidAddressException("no block")),
     )
     await coordinator.async_refresh()
     assert coordinator.last_update_success is False

@@ -48,13 +48,8 @@ class DaikinAlthermaNormalCoordinator(DataUpdateCoordinator):
     def __init__(
         self,
         hass,
-        host: str,
-        port: int,
+        data_manager: ModbusDataManager,
         scan_interval: int = NORMAL_SCAN_INTERVAL,
-        demo_mode: bool = False,
-        entry=None,
-        unit_id: int | None = None,
-        io_lock: asyncio.Lock | None = None,
     ):
         # Add jitter to scan interval
         update_interval = add_jitter(scan_interval, DEFAULT_JITTER)
@@ -68,26 +63,13 @@ class DaikinAlthermaNormalCoordinator(DataUpdateCoordinator):
         _LOGGER.info(
             f"NormalCoordinator initialized with interval: {scan_interval}s (with jitter: {update_interval.total_seconds():.1f}s)"
         )
-        self.host = host
-        self.port = port
-        self.demo_mode = demo_mode
-        self.entry = entry
-        self.unit_id = unit_id
-        # Shared with the sibling coordinator and the write proxy: every
-        # Modbus request of this integration runs under this one lock.
-        self.io_lock = io_lock if io_lock is not None else asyncio.Lock()
+        # The manager owns all physical I/O; the coordinator only polls.
+        self.data_manager = data_manager
 
         # Monotonic timestamp of the last successful poll. Consumers that
         # make decisions from cached values (e.g. the DHW heat-up run) must
         # check this instead of trusting arbitrarily old coordinator data.
         self.last_successful_poll: float | None = None
-
-        # Data manager for input/discrete registers. It shares the
-        # integration-wide I/O lock so write transactions stay atomic with
-        # respect to polls.
-        self.data_manager = ModbusDataManager(
-            host, port, demo_mode, hass, entry, unit_id, io_lock=self.io_lock
-        )
 
         self.data = {}
         self._connection_issue_created = False
@@ -115,15 +97,9 @@ class DaikinAlthermaNormalCoordinator(DataUpdateCoordinator):
         """Coordinate input and discrete input data fetching."""
         _LOGGER.debug("NormalCoordinator _async_update_data called")
         try:
-            # Refresh input and discrete input data only. The shared lock
-            # keeps the complete poll atomic with respect to writes and the
-            # sibling coordinator.
-            async with self.io_lock:
-                input_data = await self.data_manager.fetch_input_registers_data()
-                discrete_data = await self.data_manager.fetch_discrete_inputs_data()
-
-            # Combine data
-            self.data = {**input_data, **discrete_data}
+            # The data manager runs the whole input + discrete poll as one
+            # atomic transaction under the shared I/O lock.
+            self.data = await self.data_manager.poll_normal()
             self.last_successful_poll = time.monotonic()
 
             # Success resets the outage classification: a later failure
@@ -168,13 +144,8 @@ class DaikinAlthermaSlowCoordinator(DataUpdateCoordinator):
     def __init__(
         self,
         hass,
-        host: str,
-        port: int,
+        data_manager: ModbusDataManager,
         scan_interval: int = SLOW_SCAN_INTERVAL,
-        demo_mode: bool = False,
-        entry=None,
-        unit_id: int | None = None,
-        io_lock: asyncio.Lock | None = None,
     ):
         # Add jitter to scan interval
         update_interval = add_jitter(scan_interval, DEFAULT_JITTER)
@@ -188,29 +159,16 @@ class DaikinAlthermaSlowCoordinator(DataUpdateCoordinator):
         _LOGGER.info(
             f"SlowCoordinator initialized with interval: {scan_interval}s (with jitter: {update_interval.total_seconds():.1f}s)"
         )
-        self.host = host
-        self.port = port
-        self.demo_mode = demo_mode
-        self.entry = entry
-        self.unit_id = unit_id
-        # Shared with the sibling coordinator and the write proxy: every
-        # Modbus request of this integration runs under this one lock.
-        self.io_lock = io_lock if io_lock is not None else asyncio.Lock()
+        # The manager owns all physical I/O; the coordinator only polls.
+        # Writes are routed here via UnifiedWriteProxy, so the data manager
+        # keeps a reference to update coordinator.data after confirmed writes.
+        self.data_manager = data_manager
+        self.data_manager.coordinator = self
 
         # Monotonic timestamp of the last successful poll. Consumers that
         # make decisions from cached values (e.g. the DHW heat-up run) must
         # check this instead of trusting arbitrarily old coordinator data.
         self.last_successful_poll: float | None = None
-
-        # Data manager for coil/holding registers. All writes are routed
-        # here via UnifiedWriteProxy, so it gets a coordinator reference to
-        # update coordinator.data after device-confirmed writes. It shares
-        # the integration-wide I/O lock so each write + read-back runs as
-        # one atomic transaction with respect to polls and other writes.
-        self.data_manager = ModbusDataManager(
-            host, port, demo_mode, hass, entry, unit_id, io_lock=self.io_lock
-        )
-        self.data_manager.coordinator = self
 
         self.data = {}
         self._connection_issue_created = False
@@ -234,15 +192,9 @@ class DaikinAlthermaSlowCoordinator(DataUpdateCoordinator):
         _LOGGER.debug("SlowCoordinator _async_update_data called")
         try:
             _LOGGER.debug("Updating slow data")
-            # Refresh coil and holding register data only. The shared lock
-            # keeps the complete poll atomic with respect to writes and the
-            # sibling coordinator.
-            async with self.io_lock:
-                coil_data = await self.data_manager.refresh_coils()
-                holding_data = await self.data_manager.refresh_holding_registers()
-
-            # Combine data
-            self.data = {**coil_data, **holding_data}
+            # The data manager runs the whole coil + holding poll as one
+            # atomic transaction under the shared I/O lock.
+            self.data = await self.data_manager.poll_slow()
             self.last_successful_poll = time.monotonic()
 
             # Success resets the outage classification (see normal coordinator).

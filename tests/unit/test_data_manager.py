@@ -16,7 +16,9 @@ from custom_components.ha_daikin_altherma4_modbus.core.data_manager import (
 )
 from custom_components.ha_daikin_altherma4_modbus.core.exceptions import (
     ModbusReadException,
+    NestedModbusIOError,
 )
+from custom_components.ha_daikin_altherma4_modbus.modbus.io import ModbusIO
 from custom_components.ha_daikin_altherma4_modbus.modbus.transport_session import (
     ModbusTransportSession,
 )
@@ -27,7 +29,7 @@ _MISSING = object()
 def _manager(*, client=_MISSING):
     if client is _MISSING:
         client = object()
-    manager = ModbusDataManager("192.168.1.100", 502)
+    manager = ModbusDataManager("192.168.1.100", 502, ModbusIO())
     manager._session = SimpleNamespace(ensure_connection=AsyncMock(), client=client)
     return manager
 
@@ -227,24 +229,27 @@ async def test_signed_holding_read_back_is_converted_and_scaled():
     assert manager.coordinator.data["holding_54"]["value"] == -5
 
 
-async def test_write_holds_io_lock_across_write_and_read_back():
-    """The shared I/O lock spans Modbus write, read-back and cache update.
+async def test_write_transaction_covers_write_and_read_back():
+    """The shared I/O transaction spans write, read-back and cache update.
 
     Without this, a concurrent poll or write could interleave between the
     write and its verifying read-back and make the read-back observe a
-    value belonging to a different operation.
+    value belonging to a different operation. Public I/O inside the
+    transaction is rejected instead of silently re-entering the lock.
     """
     manager = _manager()
-    lock = asyncio.Lock()
-    manager.io_lock = lock
     seen = []
 
     async def write_reg(name, value):
-        seen.append(("write", lock.locked()))
+        with pytest.raises(NestedModbusIOError):
+            await manager.io.execute("nested write", AsyncMock())
+        seen.append("write")
         return True
 
     async def read_reg(name):
-        seen.append(("read", lock.locked()))
+        with pytest.raises(NestedModbusIOError):
+            await manager.io.execute("nested read", AsyncMock())
+        seen.append("read")
         return 1
 
     manager._repository = _repository(
@@ -253,14 +258,16 @@ async def test_write_holds_io_lock_across_write_and_read_back():
     )
 
     assert await manager.write_holding_register("holding_3", 1) is True
-    assert seen == [("write", True), ("read", True)]
-    assert not lock.locked()
+    assert seen == ["write", "read"]
+
+    # The transaction released the lock afterwards.
+    async with manager.io.atomic("after"):
+        pass
 
 
 async def test_concurrent_writes_are_serialized():
     """Two writes cannot interleave their write/read-back sequences."""
     manager = _manager()
-    manager.io_lock = asyncio.Lock()
     order = []
 
     async def slow_write(name, value):
