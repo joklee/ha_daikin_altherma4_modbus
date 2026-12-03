@@ -169,6 +169,16 @@ async def test_discrete_error_result_other_raises():
         await repo.read_discrete_inputs()
 
 
+@pytest.mark.parametrize("code", ["exception_code=10", "exception_code=11"])
+async def test_discrete_error_result_high_codes_are_not_illegal_function(code):
+    """Codes 10/11 must not be mistaken for code 1 (illegal function)."""
+    repo, _ = _repository(
+        _client(read_discrete_inputs=AsyncMock(return_value=_ErrorResponse(code)))
+    )
+    with pytest.raises(ModbusReadException):
+        await repo.read_discrete_inputs()
+
+
 async def test_discrete_invalid_address_returns_none():
     repo, _ = _repository(
         _client(

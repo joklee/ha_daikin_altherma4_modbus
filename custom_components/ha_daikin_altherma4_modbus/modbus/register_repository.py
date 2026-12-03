@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from typing import Any
 
@@ -165,6 +166,24 @@ def _is_error_result(session: ModbusTransportSession, result: Any) -> bool:
     return bool(ModbusTransportSession.is_modbus_error(result))
 
 
+_EXCEPTION_CODE_RE = re.compile(r"exception_code\s*[=:]\s*(\d+)", re.IGNORECASE)
+
+
+def _exception_code(result: Any) -> int | None:
+    """Return the Modbus exception code of a response object, if any.
+
+    Prefers a real ``exception_code`` attribute and falls back to parsing the
+    response's textual representation. The full number is matched on purpose:
+    a substring check would classify codes 10 and 11 as code 1 because
+    ``"exception_code=10"`` starts with ``"exception_code=1"``.
+    """
+    code = getattr(result, "exception_code", None)
+    if isinstance(code, int):
+        return code
+    match = _EXCEPTION_CODE_RE.search(str(result))
+    return int(match.group(1)) if match else None
+
+
 def _classify_error_result(session: ModbusTransportSession, result: Any) -> str | None:
     """Classify a legacy error response object.
 
@@ -176,10 +195,17 @@ def _classify_error_result(session: ModbusTransportSession, result: Any) -> str 
     """
     if not _is_error_result(session, result):
         return None
+    code = _exception_code(result)
+    if code is not None:
+        if code == 2:
+            return "illegal_address"
+        if code == 1:
+            return "illegal_function"
+        return "other"
     text = str(result).lower()
-    if "exception_code=2" in text or "illegal data address" in text:
+    if "illegal data address" in text:
         return "illegal_address"
-    if "exception_code=1" in text or "illegal function" in text:
+    if "illegal function" in text:
         return "illegal_function"
     return "other"
 
@@ -265,7 +291,7 @@ class ModbusRegisterRepository:
             # Response-object clients (demo mock, test fakes) surface
             # refusals as error responses; exception_code=2 is the
             # illegal-data-address refusal, anything else is ambiguous.
-            if "exception_code=2" in str(result):
+            if _exception_code(result) == 2:
                 return False
             return None
         return True
@@ -1119,12 +1145,12 @@ class ModbusRegisterRepository:
         error responses carry ``exception_code`` details. Unit reads raise
         ``ModbusInvalidAddressException`` instead (handled at the call sites).
         """
-        error_msg = str(result)
-        if "exception_code=2" in error_msg:
+        code = _exception_code(result)
+        if code == 2:
             _LOGGER.warning(
                 "Device does not support %s (Illegal data address)", register_type
             )
-        elif "exception_code=1" in error_msg:
+        elif code == 1:
             _LOGGER.warning(
                 "Device does not support %s (Illegal function)", register_type
             )
