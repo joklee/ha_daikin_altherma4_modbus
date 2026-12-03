@@ -715,59 +715,64 @@ if HAS_HA:
         manager = runtime_data.manager
         writer = runtime_data.coordinator.data_manager
 
-        setpoint_written = False
-        previous_setpoint = None
-        if setpoint is not None:
-            # A setpoint change is only safe when the previous value is known
-            # and can be restored if the activation fails.
-            previous_setpoint = await _resolve_dhw_heatup_setpoint(manager, writer)
-            if previous_setpoint is None:
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key="single_heatup_setpoint_unknown",
-                    translation_placeholders={"config_entry_id": config_entry_id},
+        # Serialize with start/cancel/recovery: the read-modify-write of the
+        # setpoint and the enable flag must not interleave with another
+        # single heat-up service call, otherwise one call could restore the
+        # setpoint the other just wrote.
+        async with _single_heatup_lock(config_entry_id):
+            setpoint_written = False
+            previous_setpoint = None
+            if setpoint is not None:
+                # A setpoint change is only safe when the previous value is known
+                # and can be restored if the activation fails.
+                previous_setpoint = await _resolve_dhw_heatup_setpoint(manager, writer)
+                if previous_setpoint is None:
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="single_heatup_setpoint_unknown",
+                        translation_placeholders={"config_entry_id": config_entry_id},
+                    )
+                # Convert setpoint to register value (scale by 0.01)
+                register_value = scaled_value_to_register(setpoint, 0.01)
+                await _guarded_write(
+                    "holding_16",
+                    lambda: writer.write_holding_register("holding_16", register_value),
                 )
-            # Convert setpoint to register value (scale by 0.01)
-            register_value = scaled_value_to_register(setpoint, 0.01)
-            await _guarded_write(
-                "holding_16",
-                lambda: writer.write_holding_register("holding_16", register_value),
-            )
-            setpoint_written = True
+                setpoint_written = True
 
-        try:
-            await _guarded_write(
-                "holding_15",
-                lambda: writer.write_holding_register(
-                    "holding_15", 1 if single_heatup else 0
-                ),
-            )
-        except (Exception, asyncio.CancelledError):
-            failures = await _restore_dhw_heatup_state(
-                hass,
-                entry,
-                writer,
-                previous_setpoint=previous_setpoint,
-                restore_setpoint=setpoint_written,
-                restore_dhw_off=False,
-            )
-            if not failures:
-                await _async_clear_dhw_state(hass, config_entry_id)
-            raise
+            try:
+                await _guarded_write(
+                    "holding_15",
+                    lambda: writer.write_holding_register(
+                        "holding_15", 1 if single_heatup else 0
+                    ),
+                )
+            except (Exception, asyncio.CancelledError):
+                failures = await _restore_dhw_heatup_state(
+                    hass,
+                    entry,
+                    writer,
+                    previous_setpoint=previous_setpoint,
+                    restore_setpoint=setpoint_written,
+                    restore_dhw_off=False,
+                )
+                if not failures:
+                    await _async_clear_dhw_state(hass, config_entry_id)
+                raise
 
-        if setpoint is not None:
-            _LOGGER.debug(
-                "Set DHW single heat-up to %s with setpoint %s°C for entry %s",
-                single_heatup,
-                setpoint,
-                config_entry_id,
-            )
-        else:
-            _LOGGER.debug(
-                "Set DHW single heat-up to %s for entry %s",
-                single_heatup,
-                config_entry_id,
-            )
+            if setpoint is not None:
+                _LOGGER.debug(
+                    "Set DHW single heat-up to %s with setpoint %s°C for entry %s",
+                    single_heatup,
+                    setpoint,
+                    config_entry_id,
+                )
+            else:
+                _LOGGER.debug(
+                    "Set DHW single heat-up to %s for entry %s",
+                    single_heatup,
+                    config_entry_id,
+                )
 
     async def async_set_power_limit(call) -> None:
         """Set the imposed power limit."""

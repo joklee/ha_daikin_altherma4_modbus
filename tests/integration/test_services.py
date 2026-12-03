@@ -1,5 +1,6 @@
 """Test service actions for ha_daikin_altherma4_modbus integration."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -824,6 +825,65 @@ class TestRemainingServiceHandlers:
         mock_runtime_data.coordinator.data_manager.write_holding_register.assert_any_call(
             "holding_16", 4500
         )
+
+    async def test_set_dhw_single_heatup_serializes_concurrent_calls(
+        self, hass, mock_config_entry, mock_runtime_data
+    ):
+        """Overlapping service calls must not interleave their writes."""
+        writer = mock_runtime_data.coordinator.data_manager
+        writer.read_holding_register = AsyncMock(return_value=4500)
+
+        first_write_started = asyncio.Event()
+        release_first_write = asyncio.Event()
+        active_writes = 0
+        max_active_writes = 0
+
+        async def _write(register_name, value):
+            nonlocal active_writes, max_active_writes
+            active_writes += 1
+            max_active_writes = max(max_active_writes, active_writes)
+            if register_name == "holding_16" and not first_write_started.is_set():
+                first_write_started.set()
+                await release_first_write.wait()
+            active_writes -= 1
+            return True
+
+        writer.write_holding_register = AsyncMock(side_effect=_write)
+
+        first = asyncio.create_task(
+            async_set_dhw_single_heatup(
+                self._call(
+                    hass,
+                    mock_config_entry,
+                    mock_runtime_data,
+                    SERVICE_SET_DHW_SINGLE_HEATUP,
+                    {"single_heatup": True, "setpoint": 50.0},
+                )
+            )
+        )
+        await first_write_started.wait()
+
+        second = asyncio.create_task(
+            async_set_dhw_single_heatup(
+                self._call(
+                    hass,
+                    mock_config_entry,
+                    mock_runtime_data,
+                    SERVICE_SET_DHW_SINGLE_HEATUP,
+                    {"single_heatup": True, "setpoint": 52.0},
+                )
+            )
+        )
+        await asyncio.sleep(0)
+
+        # The second call is parked on the per-entry lock: no second write.
+        assert writer.write_holding_register.await_count == 1
+        assert max_active_writes == 1
+
+        release_first_write.set()
+        await asyncio.gather(first, second)
+
+        assert max_active_writes == 1
 
     async def test_set_power_limit_success(
         self, hass, mock_config_entry, mock_runtime_data
