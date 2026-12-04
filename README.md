@@ -857,6 +857,12 @@ make benchmark
 - **Type hints:** Full type annotation support
 - **Multilingual:** English, German and Dutch translations
 
+### Architecture
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the binding layer boundaries,
+including the single integration-wide Modbus I/O rule enforced by AST
+architecture tests.
+
 ---
 
 ## License
