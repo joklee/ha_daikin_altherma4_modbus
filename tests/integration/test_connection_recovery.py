@@ -104,7 +104,7 @@ def _make_coordinator(hass, fail_cls):
     data_manager = ModbusDataManager("192.0.2.1", 502, ModbusIO())
     coordinator = DaikinAlthermaNormalCoordinator(hass, data_manager, scan_interval=10)
     client = _RecoverableClient(fail_cls)
-    coordinator.data_manager.client = client
+    coordinator.data_manager._session.client = client
     coordinator.last_update_success = None
     return coordinator, client
 

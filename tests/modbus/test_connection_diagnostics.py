@@ -120,15 +120,26 @@ async def test_mock_client_stamps_read_and_write() -> None:
 # --- manager aggregation ----------------------------------------------------
 
 
+def _data_manager(client) -> SimpleNamespace:
+    """Expose the metric surface CoordinatorManager reads from a DM."""
+    client = client or SimpleNamespace()
+    return SimpleNamespace(
+        is_connected=bool(getattr(client, "connected", False)),
+        last_read_at=getattr(client, "last_read_at", None),
+        last_write_at=getattr(client, "last_write_at", None),
+        last_error_at=getattr(client, "last_error_at", None),
+        last_error=getattr(client, "last_error", None),
+        error_counts=getattr(client, "error_counts", None) or {},
+    )
+
+
 def _manager(normal_client, slow_client) -> CoordinatorManager:
     """Build a manager shell with stubbed coordinators (no hass needed)."""
     manager = CoordinatorManager.__new__(CoordinatorManager)
     manager.normal_coordinator = SimpleNamespace(
-        data_manager=SimpleNamespace(client=normal_client)
+        data_manager=_data_manager(normal_client)
     )
-    manager.slow_coordinator = SimpleNamespace(
-        data_manager=SimpleNamespace(client=slow_client)
-    )
+    manager.slow_coordinator = SimpleNamespace(data_manager=_data_manager(slow_client))
     manager.coordinators = {
         "normal": manager.normal_coordinator,
         "slow": manager.slow_coordinator,
@@ -444,7 +455,7 @@ def _reachable_manager(normal, slow) -> CoordinatorManager:
 
 def _polling_coordinator(*, last_update_success, consecutive_failures=0):
     return SimpleNamespace(
-        data_manager=SimpleNamespace(client=None),
+        data_manager=_data_manager(None),
         last_update_success=last_update_success,
         _consecutive_failures=consecutive_failures,
     )

@@ -6,6 +6,7 @@ from .connection_manager import (
     async_test_connection_with_temporary_unit,
 )
 from .io import ModbusIO
+from .io_broker import ModbusIOBroker
 from .mock_client import MockModbusTcpClient
 from .modbus_connection_client import ModbusConnectionClient
 from .register_repository import ModbusRegisterRepository
@@ -16,6 +17,7 @@ __all__ = [
     "ModbusClientInterface",
     "ModbusConnectionClient",
     "ModbusIO",
+    "ModbusIOBroker",
     "ModbusRegisterRepository",
     "ModbusTransportSession",
     "async_get_ha_unit",

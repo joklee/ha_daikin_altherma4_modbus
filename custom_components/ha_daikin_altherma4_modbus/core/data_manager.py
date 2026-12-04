@@ -74,15 +74,6 @@ class ModbusDataManager:
         self.previous_data = self._mapping.previous_data
         self.last_triggered = self._mapping.last_triggered
 
-    @property
-    def client(self):
-        """Expose session client for existing shutdown logic."""
-        return self._session.client
-
-    @client.setter
-    def client(self, value):
-        self._session.client = value
-
     @staticmethod
     def _is_modbus_error(response) -> object | bool:
         """Compatibility shim for legacy call sites."""
@@ -174,7 +165,7 @@ class ModbusDataManager:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
-        if self.client is not None:
+        if self._session.client is not None:
             data.update(await self._fetch_input_registers())
         else:
             _LOGGER.warning(
@@ -194,7 +185,7 @@ class ModbusDataManager:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
-        if self.client is not None:
+        if self._session.client is not None:
             data.update(await self._fetch_discrete_inputs())
         else:
             _LOGGER.warning(
@@ -215,7 +206,7 @@ class ModbusDataManager:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
-        if self.client is not None:
+        if self._session.client is not None:
             data.update(await self._fetch_coils())
         else:
             _LOGGER.warning("Skipping coils fetch - no Modbus connection available")
@@ -233,7 +224,7 @@ class ModbusDataManager:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
-        if self.client is not None:
+        if self._session.client is not None:
             data.update(await self._fetch_holding_data())
         else:
             _LOGGER.warning(
@@ -253,7 +244,7 @@ class ModbusDataManager:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
-        if self.client is not None:
+        if self._session.client is not None:
             data.update(await self._fetch_holding_data())
             _LOGGER.debug("Holding Registers refresh: %.3fs", time.time() - start_time)
         else:
@@ -272,7 +263,7 @@ class ModbusDataManager:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
-        if self.client is not None:
+        if self._session.client is not None:
             data.update(await self._fetch_coils())
             _LOGGER.debug("Coils Refresh: %.3fs", time.time() - start_time)
         else:
@@ -289,7 +280,7 @@ class ModbusDataManager:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
-        if self.client is not None:
+        if self._session.client is not None:
             data.update(await self._fetch_all_register_data())
             _LOGGER.debug(
                 "Register refresh: Input + Discrete + Coils + Holding = %.3fs",
@@ -311,7 +302,7 @@ class ModbusDataManager:
         start_time = time.time()
         data = await self._ensure_connection_and_prepare_data()
 
-        if self.client is not None:
+        if self._session.client is not None:
             data.update(await self._fetch_all_register_data())
         else:
             _LOGGER.warning(
@@ -551,6 +542,32 @@ class ModbusDataManager:
         """Whether the transport currently holds a connected client."""
         client = self._session.client
         return client is not None and bool(getattr(client, "connected", False))
+
+    @property
+    def last_read_at(self) -> float | None:
+        """Epoch of the newest successful read on this transport."""
+        return getattr(self._session.client, "last_read_at", None)
+
+    @property
+    def last_write_at(self) -> float | None:
+        """Epoch of the newest successful write on this transport."""
+        return getattr(self._session.client, "last_write_at", None)
+
+    @property
+    def last_error_at(self) -> float | None:
+        """Epoch of the newest transport failure."""
+        return getattr(self._session.client, "last_error_at", None)
+
+    @property
+    def last_error(self) -> str | None:
+        """Description of the newest transport failure."""
+        return getattr(self._session.client, "last_error", None)
+
+    @property
+    def error_counts(self) -> dict[str, int]:
+        """Raw client error counters, if the transport exposes them."""
+        counts = getattr(self._session.client, "error_counts", None)
+        return counts if isinstance(counts, dict) else {}
 
     async def read_raw_snapshot(
         self,

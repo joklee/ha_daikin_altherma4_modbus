@@ -359,13 +359,35 @@ async def test_read_raw_snapshot_delegates():
     manager._repository.read_raw_snapshot.assert_awaited_once()
 
 
-def test_client_property_and_error_shim():
-    manager = _manager()
-    sentinel = object()
-    manager.client = sentinel
-    assert manager.client is sentinel
+def test_transport_metrics_and_error_shim():
+    manager = _manager(
+        client=SimpleNamespace(
+            connected=True,
+            last_read_at=10.0,
+            last_write_at=20.0,
+            last_error_at=30.0,
+            last_error="boom",
+            error_counts={"read_timeout": 1},
+        )
+    )
+    assert manager.is_connected is True
+    assert manager.last_read_at == 10.0
+    assert manager.last_write_at == 20.0
+    assert manager.last_error_at == 30.0
+    assert manager.last_error == "boom"
+    assert manager.error_counts == {"read_timeout": 1}
     assert ModbusDataManager._is_modbus_error([1, 2, 3]) is False
     assert ModbusTransportSession.is_modbus_error([1, 2, 3]) is False
+
+
+def test_transport_metrics_absent_without_client():
+    manager = _manager(client=None)
+    assert manager.is_connected is False
+    assert manager.last_read_at is None
+    assert manager.last_write_at is None
+    assert manager.last_error_at is None
+    assert manager.last_error is None
+    assert manager.error_counts == {}
 
 
 def test_update_last_triggered_delegates():

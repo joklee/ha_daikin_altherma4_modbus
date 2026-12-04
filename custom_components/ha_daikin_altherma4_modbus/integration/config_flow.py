@@ -43,6 +43,12 @@ async def _test_connection(
     Uses HA's async_get_temporary_unit to test the connection without
     a config entry.
 
+    This probe is an explicit exclusion from the integration-internal
+    ``ModbusIO`` guarantee: it runs before a config entry exists, obtains
+    HA's temporary unit (which HA serializes per connection), performs one
+    read, and releases it. No runtime coordinator, data manager or
+    integration I/O lock is involved.
+
     Args:
         hass: Home Assistant instance
         host: Modbus server host

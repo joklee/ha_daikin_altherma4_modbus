@@ -11,6 +11,19 @@ from custom_components.ha_daikin_altherma4_modbus.integration.coordinator_manage
 )
 
 
+def _data_manager(client=None):
+    """Fake data-manager metrics surface used by CoordinatorManager."""
+    client = client or SimpleNamespace()
+    return SimpleNamespace(
+        is_connected=bool(getattr(client, "connected", False)),
+        last_read_at=getattr(client, "last_read_at", None),
+        last_write_at=getattr(client, "last_write_at", None),
+        last_error_at=getattr(client, "last_error_at", None),
+        last_error=getattr(client, "last_error", None),
+        error_counts=getattr(client, "error_counts", None) or {},
+    )
+
+
 def _coordinator(
     *,
     shutdown=None,
@@ -21,7 +34,7 @@ def _coordinator(
     coordinator = SimpleNamespace()
     if shutdown is not None:
         coordinator.async_shutdown = shutdown
-    coordinator.data_manager = SimpleNamespace(client=client)
+    coordinator.data_manager = _data_manager(client)
     coordinator.async_request_refresh = request_refresh or AsyncMock(return_value=None)
     coordinator.async_add_listener = add_listener or MagicMock(return_value=MagicMock())
     return coordinator

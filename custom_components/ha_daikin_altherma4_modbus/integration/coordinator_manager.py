@@ -112,10 +112,9 @@ class CoordinatorManager:
         return self.coordinators.get(coordinator_type)
 
     @staticmethod
-    def _client_of(coordinator) -> Any | None:
-        """Return the transport client of a coordinator, if any."""
-        data_manager = getattr(coordinator, "data_manager", None)
-        return getattr(data_manager, "client", None)
+    def _data_manager_of(coordinator) -> Any | None:
+        """Return a coordinator's data manager, if any."""
+        return getattr(coordinator, "data_manager", None)
 
     @staticmethod
     def _latest(*values: float | None) -> float | None:
@@ -132,8 +131,8 @@ class CoordinatorManager:
         as the user-facing health metric.
         """
         for coordinator in self.coordinators.values():
-            client = self._client_of(coordinator)
-            if client is not None and bool(getattr(client, "connected", False)):
+            data_manager = self._data_manager_of(coordinator)
+            if getattr(data_manager, "is_connected", False):
                 return True
         return False
 
@@ -219,7 +218,7 @@ class CoordinatorManager:
         """Epoch of the newest successful read across coordinators."""
         return self._latest(
             *(
-                getattr(self._client_of(coordinator), "last_read_at", None)
+                getattr(self._data_manager_of(coordinator), "last_read_at", None)
                 for coordinator in self.coordinators.values()
             )
         )
@@ -229,16 +228,16 @@ class CoordinatorManager:
         """Epoch of the newest successful write across coordinators."""
         return self._latest(
             *(
-                getattr(self._client_of(coordinator), "last_write_at", None)
+                getattr(self._data_manager_of(coordinator), "last_write_at", None)
                 for coordinator in self.coordinators.values()
             )
         )
 
     @staticmethod
     def _error_counts(coordinator, direction: str) -> dict[str, int]:
-        """Return a client's error counters for one direction, if any."""
-        client = CoordinatorManager._client_of(coordinator)
-        counts = getattr(client, "error_counts", None)
+        """Return a data manager's client error counters for one direction."""
+        data_manager = CoordinatorManager._data_manager_of(coordinator)
+        counts = getattr(data_manager, "error_counts", None)
         if not isinstance(counts, dict):
             return {}
         return {
@@ -269,7 +268,7 @@ class CoordinatorManager:
         """Epoch of the newest failure across coordinators."""
         return self._latest(
             *(
-                getattr(self._client_of(coordinator), "last_error_at", None)
+                getattr(self._data_manager_of(coordinator), "last_error_at", None)
                 for coordinator in self.coordinators.values()
             )
         )
@@ -280,11 +279,11 @@ class CoordinatorManager:
         newest: float | None = None
         message: str | None = None
         for coordinator in self.coordinators.values():
-            client = self._client_of(coordinator)
-            stamp = getattr(client, "last_error_at", None)
+            data_manager = self._data_manager_of(coordinator)
+            stamp = getattr(data_manager, "last_error_at", None)
             if stamp is not None and (newest is None or stamp > newest):
                 newest = stamp
-                text = getattr(client, "last_error", None)
+                text = getattr(data_manager, "last_error", None)
                 message = str(text) if text is not None else None
         return message
 
