@@ -25,6 +25,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from custom_components.ha_daikin_altherma4_modbus.core.const import DOMAIN
+from custom_components.ha_daikin_altherma4_modbus.core.data_manager import (
+    ModbusDataManager,
+)
 from custom_components.ha_daikin_altherma4_modbus.core.exceptions import (
     ModbusConnectionException,
     ModbusReadException,
@@ -39,7 +42,9 @@ from custom_components.ha_daikin_altherma4_modbus.entities.sensor import (
 )
 from custom_components.ha_daikin_altherma4_modbus.integration.coordinator import (
     DaikinAlthermaNormalCoordinator,
+    DaikinAlthermaSlowCoordinator,
 )
+from custom_components.ha_daikin_altherma4_modbus.modbus.io import ModbusIO
 from tests.fakes.modbus import FakeModbusResponse
 
 # input_40 is "Leaving water temperature PHE" (TEMP16, scaling 0.01).
@@ -96,11 +101,10 @@ def _make_coordinator(hass, fail_cls):
     ``pytest-homeassistant-custom-component``; constructing the real
     ``DataUpdateCoordinator`` requires its frame helper to be set up.
     """
-    coordinator = DaikinAlthermaNormalCoordinator(
-        hass, "192.0.2.1", 502, scan_interval=10, demo_mode=False
-    )
+    data_manager = ModbusDataManager("192.0.2.1", 502, ModbusIO())
+    coordinator = DaikinAlthermaNormalCoordinator(hass, data_manager, scan_interval=10)
     client = _RecoverableClient(fail_cls)
-    coordinator.data_manager.client = client
+    coordinator.data_manager._session.client = client
     coordinator.last_update_success = None
     return coordinator, client
 
@@ -190,6 +194,30 @@ async def test_connection_recovery_cycle(fail_cls, hass):
     assert sensor.native_value == pytest.approx(TEMP16_EXPECTED)
 
 
+def test_coordinators_share_io_with_data_managers(hass):
+    """Both coordinators' data managers share the same ModbusIO instance.
+
+    ``ModbusDataManager`` performs every regular request under ``io``, so
+    sharing one instance is what keeps a write from interleaving with the
+    sibling coordinator's poll on the physical Modbus connection.
+    """
+    io = ModbusIO()
+    normal = DaikinAlthermaNormalCoordinator(
+        hass,
+        ModbusDataManager("192.0.2.1", 502, io),
+        scan_interval=10,
+    )
+    slow = DaikinAlthermaSlowCoordinator(
+        hass,
+        ModbusDataManager("192.0.2.1", 502, io),
+        scan_interval=10,
+    )
+
+    assert normal.data_manager.io is io
+    assert slow.data_manager.io is io
+    assert normal.data_manager.io is slow.data_manager.io
+
+
 async def test_coordinator_logs_outage_once(hass, caplog):
     """A dead device logs once when going down and once when recovering.
 
@@ -198,13 +226,13 @@ async def test_coordinator_logs_outage_once(hass, caplog):
     the coordinator's own except path is exercised deterministically.
     """
     coordinator = DaikinAlthermaNormalCoordinator(
-        hass, "192.0.2.1", 502, scan_interval=10, demo_mode=False
-    )
-    coordinator.data_manager = SimpleNamespace(
-        fetch_input_registers_data=AsyncMock(
-            side_effect=ModbusConnectionException("dead gateway")
+        hass,
+        SimpleNamespace(
+            poll_normal=AsyncMock(
+                side_effect=ModbusConnectionException("dead gateway")
+            ),
         ),
-        fetch_discrete_inputs_data=AsyncMock(return_value={}),
+        scan_interval=10,
     )
 
     logger_name = "custom_components.ha_daikin_altherma4_modbus.integration.coordinator"
@@ -225,8 +253,7 @@ async def test_coordinator_logs_outage_once(hass, caplog):
     # Recovery is logged exactly once at info level.
     caplog.clear()
     coordinator.data_manager = SimpleNamespace(
-        fetch_input_registers_data=AsyncMock(return_value={"input_40": 1}),
-        fetch_discrete_inputs_data=AsyncMock(return_value={}),
+        poll_normal=AsyncMock(return_value={"input_40": 1}),
     )
     with caplog.at_level(logging.DEBUG, logger=logger_name):
         await coordinator.async_refresh()

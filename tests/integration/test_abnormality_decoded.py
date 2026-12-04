@@ -181,7 +181,7 @@ async def test_ha_renders_active_fault_as_code(hass, enable_custom_integrations)
             return FakeModbusResponse([32766] * 140, address, count)
         return _fault_response()
 
-    coordinator.data_manager.client.read_input_registers = AsyncMock(
+    coordinator.data_manager._session.client.read_input_registers = AsyncMock(
         side_effect=_read_inputs
     )
     await coordinator.async_refresh()
@@ -231,7 +231,7 @@ async def test_stale_issue_cleared_without_transition_on_restart(
             return FakeModbusResponse([32766] * 140, address, count)
         return _normal_response()
 
-    coordinator.data_manager.client.read_input_registers = AsyncMock(
+    coordinator.data_manager._session.client.read_input_registers = AsyncMock(
         side_effect=_read_inputs
     )
     await coordinator.async_refresh()

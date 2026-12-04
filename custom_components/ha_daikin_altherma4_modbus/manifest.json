@@ -5,11 +5,11 @@
     "categories": ["climate.heat_pumps_air_conditioning"],
     "codeowners": ["@joklee"],
     "config_flow": true,
-    "dependencies": [],
+    "dependencies": ["modbus"],
     "documentation": "https://github.com/joklee/ha_daikin_altherma4_modbus",
     "integration_type": "hub",
     "iot_class": "local_polling",
     "issue_tracker": "https://github.com/joklee/ha_daikin_altherma4_modbus/issues",
-    "requirements": ["modbus-connection[pymodbus]>=4.10"],
-    "version": "0.7.4"
+    "requirements": ["modbus-connection[pymodbus,tmodbus]>=4.10"],
+    "version": "0.7.5-dev"
   }

@@ -7,6 +7,12 @@ the demo mock owned by :class:`ModbusTransportSession`. The legacy
 ``pymodbus``-direct client (``RealModbusTcpClient``,
 ``ensure_modbus_connection``, ``connect_modbus_client``) is removed — there
 is no feature toggle and no fallback.
+
+The temporary-unit probe is deliberately **outside** the integration's
+single :class:`~.io.ModbusIO` lock. It runs before a config entry and data
+manager exist, and Home Assistant serializes access to its temporary unit
+per connection. Every request made *after* setup goes through the
+data manager and therefore through ``ModbusIO``.
 """
 
 import logging
