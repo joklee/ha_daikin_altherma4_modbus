@@ -265,6 +265,73 @@ async def test_write_transaction_covers_write_and_read_back():
         pass
 
 
+def _manager_with_client(io, client):
+    """Build a real data manager whose session uses the given fake client."""
+    manager = ModbusDataManager("192.168.1.100", 502, io)
+    manager._session.client = client
+    return manager
+
+
+async def test_two_data_managers_sharing_one_io_serialize_physical_io():
+    """Two data managers on one link never overlap a physical request.
+
+    This exercises the real session/repository stack over a recording fake
+    client. If the two managers were wired to different ``ModbusIO``
+    instances, both reads would be active at the same time.
+    """
+    from tests.fakes.modbus import RecordingModbusClient
+
+    io = ModbusIO()
+    client = RecordingModbusClient(connected=True, delay=0.01)
+    normal = _manager_with_client(io, client)
+    slow = _manager_with_client(io, client)
+
+    results = await asyncio.gather(
+        normal.read_holding_register("holding_1"),
+        slow.read_holding_register("holding_2"),
+    )
+
+    assert all(result is not None for result in results)
+    assert client.max_concurrent_operations == 1
+
+    starts = [operation for kind, operation in client.events if kind == "start"]
+    ends = [operation for kind, operation in client.events if kind == "end"]
+    assert len(starts) == len(ends) == 2
+    assert set(starts) == {
+        "read_holding_registers(1, 1)",
+        "read_holding_registers(2, 1)",
+    }
+    # No second start before the first end: the physical requests are
+    # strictly contiguous, not merely counted.
+    assert client.events == [
+        ("start", starts[0]),
+        ("end", starts[0]),
+        ("start", starts[1]),
+        ("end", starts[1]),
+    ]
+
+
+async def test_distinct_io_instances_allow_overlap():
+    """Negative control for the recording fake and the shared-lock guard.
+
+    Production never wires different ``ModbusIO`` instances; the static
+    architecture test rejects that. This test proves the recorder would
+    detect the resulting overlap if it happened.
+    """
+    from tests.fakes.modbus import RecordingModbusClient
+
+    client = RecordingModbusClient(connected=True, delay=0.01)
+    normal = _manager_with_client(ModbusIO(), client)
+    slow = _manager_with_client(ModbusIO(), client)
+
+    await asyncio.gather(
+        normal.read_holding_register("holding_1"),
+        slow.read_holding_register("holding_2"),
+    )
+
+    assert client.max_concurrent_operations == 2
+
+
 async def test_concurrent_writes_are_serialized():
     """Two writes cannot interleave their write/read-back sequences."""
     manager = _manager()

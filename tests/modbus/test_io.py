@@ -86,6 +86,30 @@ async def test_child_task_inside_active_transaction_raises():
             await task
 
 
+async def test_task_created_inside_atomic_raises_and_parent_keeps_lock():
+    """A task spawned inside a transaction is rejected, not deadlocked.
+
+    The child inherits the active transaction context and must raise; the
+    parent keeps ownership, and the lock is reusable once the parent exits.
+    """
+    io = ModbusIO()
+
+    async def child() -> None:
+        async with io.atomic("child"):
+            pass
+
+    async with io.atomic("outer"):
+        task = asyncio.create_task(child())
+        with pytest.raises(NestedModbusIOError, match="child"):
+            await task
+        with pytest.raises(NestedModbusIOError, match="still nested"):
+            async with io.atomic("still nested"):
+                pass
+
+    async with io.atomic("after"):
+        pass
+
+
 async def test_child_task_created_in_transaction_runs_after_release():
     """A stale inherited context must not block a later child task."""
     io = ModbusIO()

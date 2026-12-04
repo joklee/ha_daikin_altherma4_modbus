@@ -1,5 +1,8 @@
 """Fake Modbus client implementations for testing."""
 
+import asyncio
+from contextlib import asynccontextmanager
+
 
 class FakeModbusResponse:
     """Fake Modbus response for testing.
@@ -552,3 +555,85 @@ class FakeModbusClient:
             raise AssertionError(
                 f"Expected close to not be called, but was called {len(self._close_calls)} times"
             )
+
+
+class RecordingModbusClient(FakeModbusClient):
+    """Fake client that records operation order and observed overlap.
+
+    The shared integration-wide ``ModbusIO`` must keep every physical
+    request contiguous: with two data managers over one link, no operation
+    may start before the previous one ended. ``events`` records the exact
+    start/end order and ``max_concurrent_operations`` records the highest
+    number of simultaneously active requests, so a test can assert both
+    ordering and the absence of overlap instead of only counting calls.
+    """
+
+    def __init__(
+        self,
+        host: str = "192.168.1.100",
+        port: int = 502,
+        timeout: int = 10,
+        connected: bool = False,
+        delay: float = 0.0,
+    ):
+        """Initialize the recording client.
+
+        Args:
+            host: Mock host address.
+            port: Mock port.
+            timeout: Mock timeout.
+            connected: Initial connection state.
+            delay: Seconds each physical operation waits before returning.
+                A non-zero delay makes unsynchronized overlap observable.
+        """
+        super().__init__(host, port, timeout, connected)
+        self.delay = delay
+        self.events: list[tuple[str, str]] = []
+        self.active_operations = 0
+        self.max_concurrent_operations = 0
+
+    @asynccontextmanager
+    async def _record(self, operation: str):
+        """Record one physical operation from start to end."""
+        self.active_operations += 1
+        self.max_concurrent_operations = max(
+            self.max_concurrent_operations, self.active_operations
+        )
+        self.events.append(("start", operation))
+        try:
+            if self.delay:
+                await asyncio.sleep(self.delay)
+            yield
+        finally:
+            self.events.append(("end", operation))
+            self.active_operations -= 1
+
+    async def read_input_registers(self, address: int, count: int, **kwargs):
+        """Record and delegate an input-register read."""
+        async with self._record(f"read_input_registers({address}, {count})"):
+            return await super().read_input_registers(address, count, **kwargs)
+
+    async def read_holding_registers(self, address: int, count: int, **kwargs):
+        """Record and delegate a holding-register read."""
+        async with self._record(f"read_holding_registers({address}, {count})"):
+            return await super().read_holding_registers(address, count, **kwargs)
+
+    async def read_discrete_inputs(self, address: int, count: int, **kwargs):
+        """Record and delegate a discrete-input read."""
+        async with self._record(f"read_discrete_inputs({address}, {count})"):
+            return await super().read_discrete_inputs(address, count, **kwargs)
+
+    async def read_coils(self, address: int, count: int, **kwargs):
+        """Record and delegate a coil read."""
+        async with self._record(f"read_coils({address}, {count})"):
+            return await super().read_coils(address, count, **kwargs)
+
+    async def write_holding_register(self, address: int, value: int):
+        """Record and delegate a holding-register write."""
+        async with self._record(f"write_holding_register({address}, {value})"):
+            return await super().write_holding_register(address, value)
+
+    async def write_coil_register(self, address: int, value: bool):
+        """Record and delegate a coil write."""
+        async with self._record(f"write_coil_register({address}, {value})"):
+            return await super().write_coil_register(address, value)

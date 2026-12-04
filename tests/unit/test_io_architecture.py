@@ -127,10 +127,42 @@ def test_coordinators_accept_ready_data_managers():
         assert "port" not in args
 
 
+def _data_manager_io_expressions() -> list[str]:
+    """Return the ``io`` expression passed to each ModbusDataManager call."""
+    tree = ast.parse(_source("integration/coordinator_manager.py"))
+    expressions = []
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "ModbusDataManager"
+        ):
+            continue
+        io_arg = node.args[2] if len(node.args) >= 3 else None
+        for keyword in node.keywords:
+            if keyword.arg == "io":
+                io_arg = keyword.value
+        assert io_arg is not None, "ModbusDataManager must receive an io argument"
+        expressions.append(ast.unparse(io_arg))
+    return expressions
+
+
 def test_manager_constructs_exactly_one_modbus_io():
     source = _source("integration/coordinator_manager.py")
     assert source.count("ModbusIO()") == 1
     assert "ModbusDataManager(" in source
+
+
+def test_manager_injects_the_same_io_into_both_data_managers():
+    """Both data managers must receive the exact same ``self.io``.
+
+    Passing two different instances would compile and run but silently
+    reintroduce unsynchronized physical I/O between the fast and slow
+    poll groups.
+    """
+    expressions = _data_manager_io_expressions()
+    assert len(expressions) == 2
+    assert expressions == ["self.io", "self.io"]
 
 
 def test_coordinator_source_has_no_physical_io():
