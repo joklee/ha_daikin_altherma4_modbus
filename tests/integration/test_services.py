@@ -1,5 +1,6 @@
 """Test service actions for ha_daikin_altherma4_modbus integration."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -101,6 +102,9 @@ def mock_runtime_data():
     )
     runtime_data.coordinator.data_manager.write_coil_register = AsyncMock(
         return_value=True
+    )
+    runtime_data.manager.get_all_data = MagicMock(
+        return_value={"holding_16": {"value": 45.0}}
     )
     return runtime_data
 
@@ -307,9 +311,9 @@ class TestSetDHWStateService:
         # Execute service call
         await async_set_dhw_state(call)
 
-        # Verify the write was called with coil_1 and True
+        # Verify the write was called with the canonical coil name
         mock_runtime_data.coordinator.data_manager.write_coil_register.assert_called_once_with(
-            1, True
+            "coil_1", True
         )
 
     async def test_set_dhw_state_off_success(
@@ -335,9 +339,9 @@ class TestSetDHWStateService:
         # Execute service call
         await async_set_dhw_state(call)
 
-        # Verify the write was called with coil_1 and False
+        # Verify the write was called with the canonical coil name
         mock_runtime_data.coordinator.data_manager.write_coil_register.assert_called_once_with(
-            1, False
+            "coil_1", False
         )
 
     async def test_set_dhw_state_invalid_entry(self, hass):
@@ -390,9 +394,9 @@ class TestSetMainZoneStateService:
         # Execute service call
         await async_set_main_zone_state(call)
 
-        # Verify the write was called with coil_2 and True
+        # Verify the write was called with the canonical coil name
         mock_runtime_data.coordinator.data_manager.write_coil_register.assert_called_once_with(
-            2, True
+            "coil_2", True
         )
 
     async def test_set_main_zone_state_off_success(
@@ -418,9 +422,9 @@ class TestSetMainZoneStateService:
         # Execute service call
         await async_set_main_zone_state(call)
 
-        # Verify the write was called with coil_2 and False
+        # Verify the write was called with the canonical coil name
         mock_runtime_data.coordinator.data_manager.write_coil_register.assert_called_once_with(
-            2, False
+            "coil_2", False
         )
 
 
@@ -450,9 +454,9 @@ class TestSetAdditionalZoneStateService:
         # Execute service call
         await async_set_additional_zone_state(call)
 
-        # Verify the write was called with coil_3 and True
+        # Verify the write was called with the canonical coil name
         mock_runtime_data.coordinator.data_manager.write_coil_register.assert_called_once_with(
-            3, True
+            "coil_3", True
         )
 
     async def test_set_additional_zone_state_off_success(
@@ -478,9 +482,9 @@ class TestSetAdditionalZoneStateService:
         # Execute service call
         await async_set_additional_zone_state(call)
 
-        # Verify the write was called with coil_3 and False
+        # Verify the write was called with the canonical coil name
         mock_runtime_data.coordinator.data_manager.write_coil_register.assert_called_once_with(
-            3, False
+            "coil_3", False
         )
 
 
@@ -822,6 +826,65 @@ class TestRemainingServiceHandlers:
             "holding_16", 4500
         )
 
+    async def test_set_dhw_single_heatup_serializes_concurrent_calls(
+        self, hass, mock_config_entry, mock_runtime_data
+    ):
+        """Overlapping service calls must not interleave their writes."""
+        writer = mock_runtime_data.coordinator.data_manager
+        writer.read_holding_register = AsyncMock(return_value=4500)
+
+        first_write_started = asyncio.Event()
+        release_first_write = asyncio.Event()
+        active_writes = 0
+        max_active_writes = 0
+
+        async def _write(register_name, value):
+            nonlocal active_writes, max_active_writes
+            active_writes += 1
+            max_active_writes = max(max_active_writes, active_writes)
+            if register_name == "holding_16" and not first_write_started.is_set():
+                first_write_started.set()
+                await release_first_write.wait()
+            active_writes -= 1
+            return True
+
+        writer.write_holding_register = AsyncMock(side_effect=_write)
+
+        first = asyncio.create_task(
+            async_set_dhw_single_heatup(
+                self._call(
+                    hass,
+                    mock_config_entry,
+                    mock_runtime_data,
+                    SERVICE_SET_DHW_SINGLE_HEATUP,
+                    {"single_heatup": True, "setpoint": 50.0},
+                )
+            )
+        )
+        await first_write_started.wait()
+
+        second = asyncio.create_task(
+            async_set_dhw_single_heatup(
+                self._call(
+                    hass,
+                    mock_config_entry,
+                    mock_runtime_data,
+                    SERVICE_SET_DHW_SINGLE_HEATUP,
+                    {"single_heatup": True, "setpoint": 52.0},
+                )
+            )
+        )
+        await asyncio.sleep(0)
+
+        # The second call is parked on the per-entry lock: no second write.
+        assert writer.write_holding_register.await_count == 1
+        assert max_active_writes == 1
+
+        release_first_write.set()
+        await asyncio.gather(first, second)
+
+        assert max_active_writes == 1
+
     async def test_set_power_limit_success(
         self, hass, mock_config_entry, mock_runtime_data
     ):
@@ -976,14 +1039,3 @@ class TestServiceWriteFailures:
 
         with pytest.raises(HomeAssistantError):
             await async_set_dhw_state(call)
-
-    def test_unknown_coil_raises_homeassistant_error(self):
-        """An unknown coil register raises HomeAssistantError, not ValueError."""
-        from homeassistant.exceptions import HomeAssistantError
-
-        from custom_components.ha_daikin_altherma4_modbus.integration.services import (
-            _get_coil_address,
-        )
-
-        with pytest.raises(HomeAssistantError):
-            _get_coil_address("coil_999")

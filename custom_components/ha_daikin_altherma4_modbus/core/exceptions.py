@@ -39,3 +39,21 @@ class ModbusInvalidAddressException(DaikinModbusException):
 
 class ModbusDeviceException(DaikinModbusException):
     """Exception raised when Modbus device reports an error."""
+
+
+class NestedModbusIOError(RuntimeError):
+    """Public Modbus I/O was entered while a transaction owns the lock.
+
+    This is a programming error: the lock is intentionally not reentrant.
+    Composite operations must use one explicit ``ModbusIO.atomic()`` block
+    and call the ``*_locked`` internals instead of public entry points.
+    """
+
+    def __init__(self, attempted: str, active: str):
+        super().__init__(
+            f"Nested Modbus I/O: {attempted!r} requested inside "
+            f"active transaction {active!r}. Use the *_locked variant "
+            "inside an existing atomic() block."
+        )
+        self.attempted = attempted
+        self.active = active

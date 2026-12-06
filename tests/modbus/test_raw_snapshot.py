@@ -150,14 +150,6 @@ async def test_diagnostics_download_has_guide_shape() -> None:
         data={},
         last_update_success=True,
         update_interval=None,
-        data_manager=SimpleNamespace(
-            read_raw_snapshot=AsyncMock(
-                return_value=(
-                    {"holding": {}, "input": {20: 2500}, "coil": {}, "discrete": {}},
-                    {"coil": "ModbusConnectionError: dead gateway"},
-                )
-            ),
-        ),
     )
     entry = SimpleNamespace(
         data={"host": "192.168.1.100", "port": 502},
@@ -168,6 +160,18 @@ async def test_diagnostics_download_has_guide_shape() -> None:
                 port=502,
                 demo_mode=False,
                 coordinators={"normal": coord},
+                diagnostics_snapshot=AsyncMock(
+                    return_value=(
+                        None,
+                        {
+                            "holding": {},
+                            "input": {20: 2500},
+                            "coil": {},
+                            "discrete": {},
+                        },
+                        {"coil": "ModbusConnectionError: dead gateway"},
+                    )
+                ),
             )
         ),
     )

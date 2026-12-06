@@ -15,14 +15,47 @@ automatically after the test.
 """
 
 import sys
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
+
+# The integration (and its test suite) targets HA 2026.11+ APIs such as
+# ``async_refresh_issues`` and the ``config_entry_id`` argument of
+# ``async_create_issue``. Fail fast with actionable setup instructions
+# instead of collecting tests that then fail with confusing AttributeError /
+# TypeError messages on an older Home Assistant.
+MINIMUM_HA_VERSION = Version("2026.11.0")
 
 # Add project root to Python path so ``custom_components`` is importable.
 PROJECT_ROOT = Path(__file__).parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Reject test runs against an unsupported Home Assistant version."""
+    try:
+        installed = Version(version("homeassistant"))
+    except PackageNotFoundError as err:
+        raise pytest.UsageError(
+            "Home Assistant is not installed. Set up the test environment with:\n"
+            "  make install-test-env"
+        ) from err
+
+    if installed < MINIMUM_HA_VERSION:
+        raise pytest.UsageError(
+            f"Tests require Home Assistant >= {MINIMUM_HA_VERSION}, "
+            f"but {installed} is installed.\n"
+            "Set up the HA 2026.11 test environment with:\n"
+            "  make install-test-env\n"
+            "or manually:\n"
+            "  pip install -r requirements-dev.txt\n"
+            '  pip install --upgrade "homeassistant>=2026.11.0,<2026.12"\n'
+            "  python scripts/patch_phacc_ha2026_11.py"
+        )
+
 
 # ---------------------------------------------------------------------------
 # end TEMPORARY 2026.11 shims
