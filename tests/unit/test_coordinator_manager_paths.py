@@ -262,7 +262,38 @@ def test_manager_shares_one_io_between_data_managers(monkeypatch):
     assert slow_data_manager.io is manager.io
     assert normal_data_manager.io is slow_data_manager.io
     assert manager.broker.io is manager.io
+    assert normal_data_manager.read_only is False
+    assert slow_data_manager.read_only is False
     assert seen == [(normal_data_manager, 10), (slow_data_manager, 600)]
+
+
+def test_manager_read_only_wiring_and_runtime_toggle(monkeypatch):
+    """Read-only is wired into both data managers and can be toggled live."""
+    from custom_components.ha_daikin_altherma4_modbus.integration import (
+        coordinator_manager as manager_module,
+    )
+
+    class FakeCoordinator:
+        def __init__(self, hass, data_manager, scan_interval):
+            self.data_manager = data_manager
+
+    monkeypatch.setattr(
+        manager_module, "DaikinAlthermaNormalCoordinator", FakeCoordinator
+    )
+    monkeypatch.setattr(
+        manager_module, "DaikinAlthermaSlowCoordinator", FakeCoordinator
+    )
+
+    manager = CoordinatorManager(SimpleNamespace(), "host", 502, read_only=True)
+
+    assert manager.read_only is True
+    assert manager.normal_coordinator.data_manager.read_only is True
+    assert manager.slow_coordinator.data_manager.read_only is True
+
+    manager.set_read_only(False)
+    assert manager.read_only is False
+    assert manager.normal_coordinator.data_manager.read_only is False
+    assert manager.slow_coordinator.data_manager.read_only is False
 
 
 async def test_normal_poll_delegates_to_data_manager():

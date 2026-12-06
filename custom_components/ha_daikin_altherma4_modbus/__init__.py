@@ -6,6 +6,7 @@ from .config_flow import ConfigFlow as ConfigFlow
 from .core.const import (
     CONF_HOST,
     CONF_PORT,
+    CONF_READ_ONLY,
     CONF_UNIT_ID,
     DEFAULT_UNIT_ID,
     DOMAIN,
@@ -29,6 +30,28 @@ from .integration.services import (
 from .integration.units import is_fahrenheit
 
 _LOGGER = logging.getLogger(__name__)
+
+
+async def _async_options_updated(hass, entry) -> None:
+    """Apply options that can change at runtime without a reload.
+
+    Read-only mode is enforced inside the data managers, so it can be
+    toggled live. Other options still take effect on the next reload.
+    """
+    runtime_data = getattr(entry, "runtime_data", None)
+    if runtime_data is None:
+        return
+    manager = getattr(runtime_data, "manager", None)
+    if manager is None:
+        return
+
+    read_only = bool(entry_value(entry, CONF_READ_ONLY, False))
+    manager.set_read_only(read_only)
+    if read_only:
+        # A running heat-up cannot restore the device state without writes.
+        # Stop it locally; its cleanup skips writes while read-only is on and
+        # keeps the persisted recovery state for a later cleanup.
+        await async_cancel_single_heatup(entry.entry_id)
 
 
 async def async_migrate_entry(hass, entry) -> bool:
@@ -103,6 +126,7 @@ async def async_setup_entry(hass, entry) -> bool:
     scan_interval = entry_value(entry, "scan_interval", NORMAL_SCAN_INTERVAL)
     slow_scan_interval = entry_value(entry, "slow_scan_interval", SLOW_SCAN_INTERVAL)
     demo_mode = entry_value(entry, "demo_mode", False)
+    read_only = bool(entry_value(entry, CONF_READ_ONLY, False))
 
     # Test connection before setting up (unless in demo mode)
     if not demo_mode:
@@ -144,6 +168,7 @@ async def async_setup_entry(hass, entry) -> bool:
         demo_mode,
         entry,
         unit_id,
+        read_only=read_only,
     )
     normal_coordinator = manager.get_coordinator("normal")
     slow_coordinator = manager.get_coordinator("slow")
@@ -180,6 +205,11 @@ async def async_setup_entry(hass, entry) -> bool:
             "runtime_data": entry.runtime_data,
         }
         stored_entry = True
+
+        # Apply runtime-toggleable options (read-only mode) without a reload.
+        # Fake entries in unit tests may not implement the listener API.
+        if hasattr(entry, "add_update_listener") and hasattr(entry, "async_on_unload"):
+            entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
         await hass.config_entries.async_forward_entry_setups(entry, platforms)
 

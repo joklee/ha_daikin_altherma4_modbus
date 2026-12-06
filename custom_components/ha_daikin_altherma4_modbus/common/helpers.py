@@ -11,6 +11,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.typing import ConfigType
 
 from ..core.data_types import EntityStatePayload, StateMapping
+from ..core.exceptions import ReadOnlyModeError
 from .const import (
     DOMAIN,
     SCALED_SPECIAL_REGISTER_VALUES,
@@ -286,6 +287,13 @@ async def safe_write_register(
     try:
         await write_func(register_name, value)
         _LOGGER.debug(f"Successfully {operation_name} {register_type} {register_name}")
+    except ReadOnlyModeError as e:
+        # No device state changed, so no coordinator refresh is needed.
+        _LOGGER.error(f"Rejected {operation_name} {register_type} {register_name}: {e}")
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="read_only_mode",
+        ) from e
     except (ValueError, ConnectionError) as e:
         _LOGGER.error(f"Error {operation_name} {register_type} {register_name}: {e}")
         # Enhanced error logging for holding_58

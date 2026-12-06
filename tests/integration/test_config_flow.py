@@ -52,7 +52,28 @@ async def test_config_flow_success(hass, enable_custom_integrations):
         "slow_scan_interval": 300,
         "electric_power_sensor": "sensor.power",
         "demo_mode": True,
+        "read_only": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_config_flow_read_only_option(hass, enable_custom_integrations):
+    """The user flow stores the read-only option."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_USER},
+        data={
+            CONF_HOST: "192.168.1.100",
+            CONF_PORT: 502,
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": True,
+            "read_only": True,
+        },
+    )
+
+    assert result["type"] == "create_entry"
+    assert result["options"]["read_only"] is True
 
 
 @pytest.mark.asyncio
@@ -189,6 +210,40 @@ async def test_options_flow(hass, enable_custom_integrations):
     assert options_data["slow_scan_interval"] == 400
     assert options_data["demo_mode"] is True
     assert options_data["electric_power_sensor"] == "new_sensor"
+    assert options_data["read_only"] is False
+
+
+@pytest.mark.asyncio
+async def test_options_flow_read_only_toggle(hass, enable_custom_integrations):
+    """The options flow can toggle read-only mode."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            "read_only": False,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "form"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            "read_only": True,
+        },
+    )
+
+    assert result["type"] == "create_entry"
+    assert result["data"]["read_only"] is True
 
 
 @pytest.mark.asyncio
@@ -976,6 +1031,7 @@ async def test_config_flow_reauth_empty_electric_power_sensor_not_written(
         "scan_interval": 20,
         "slow_scan_interval": 400,
         "demo_mode": True,
+        "read_only": False,
     }
     reload_mock.assert_called_once_with(entry.entry_id)
 
@@ -1214,6 +1270,7 @@ async def test_config_flow_reconfigure_success(hass, enable_custom_integrations)
         "scan_interval": 20,
         "slow_scan_interval": 400,
         "demo_mode": True,
+        "read_only": False,
     }
     assert entry.unique_id == "192.168.1.200:502:1"
     reload_mock.assert_called_once_with(entry.entry_id)

@@ -49,6 +49,7 @@ from ..core.const import (
     SERVICE_SET_SMART_GRID_MODE,
     SERVICE_START_DHW_SINGLE_HEATUP,
 )
+from ..core.exceptions import ReadOnlyModeError
 from ..core.register_constants import HOLDING_REGISTERS
 from .repair import (
     async_create_dhw_heatup_restore_issue,
@@ -322,6 +323,11 @@ if HAS_HA:
             return await write_call()
         except (HomeAssistantError, ServiceValidationError):
             raise
+        except ReadOnlyModeError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="read_only_mode",
+            ) from err
         except Exception as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -334,8 +340,8 @@ if HAS_HA:
                 },
             ) from err
 
-    def _get_entry_and_validate(hass, config_entry_id):
-        """Get config entry and validate it's loaded."""
+    def _get_entry_and_validate(hass, config_entry_id, require_writable=True):
+        """Get config entry and validate it's loaded and writable."""
         entry = hass.config_entries.async_get_entry(config_entry_id)
         if entry is None:
             raise ServiceValidationError(
@@ -349,6 +355,13 @@ if HAS_HA:
                 translation_key="config_entry_not_loaded",
                 translation_placeholders={"config_entry_id": config_entry_id},
             )
+        if require_writable:
+            manager = getattr(getattr(entry, "runtime_data", None), "manager", None)
+            if getattr(manager, "read_only", False) is True:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="read_only_mode",
+                )
         return entry
 
     # ------------------------------------------------------------------
@@ -476,6 +489,14 @@ if HAS_HA:
         """
         config_entry_id = entry.entry_id
         failures: list[str] = []
+
+        manager = getattr(getattr(entry, "runtime_data", None), "manager", None)
+        if getattr(manager, "read_only", False) is True:
+            _LOGGER.info(
+                "Read-only mode enabled; skipping DHW state restore for entry %s",
+                config_entry_id,
+            )
+            return ["read-only mode active; device state not restored"]
 
         try:
             await writer.write_holding_register("holding_15", 0)
@@ -917,7 +938,7 @@ if HAS_HA:
         hass = call.hass
         config_entry_id = call.data[ATTR_CONFIG_ENTRY_ID]
 
-        entry = _get_entry_and_validate(hass, config_entry_id)
+        entry = _get_entry_and_validate(hass, config_entry_id, require_writable=False)
         runtime_data = entry.runtime_data
         manager = runtime_data.manager
 
@@ -1291,6 +1312,16 @@ if HAS_HA:
             return
         manager = runtime_data.manager
         writer = runtime_data.coordinator.data_manager
+
+        if getattr(manager, "read_only", False) is True:
+            # Keep the persisted state so the restore can run once read-only
+            # mode is disabled; recovery must never write in read-only mode.
+            _LOGGER.info(
+                "Read-only mode enabled; deferring DHW single heat-up recovery "
+                "for entry %s",
+                config_entry_id,
+            )
+            return
 
         async with _single_heatup_lock(config_entry_id):
             running = _SINGLE_HEATUP_TASKS.get(config_entry_id)

@@ -10,7 +10,7 @@ from ..modbus.io import ModbusIO
 from ..modbus.register_repository import ModbusRegisterRepository
 from ..modbus.transport_session import ModbusTransportSession
 from .data_types import StateData
-from .exceptions import ModbusReadException
+from .exceptions import ModbusReadException, ReadOnlyModeError
 from .mapping_transform import ModbusMappingTransform
 from .register_constants import (
     COIL_REGISTERS,
@@ -55,6 +55,7 @@ class ModbusDataManager:
     hass: Any | None = None
     entry: Any | None = None
     unit_id: int | None = None
+    read_only: bool = False
 
     _session: ModbusTransportSession = field(init=False)
     _repository: ModbusRegisterRepository = field(init=False)
@@ -483,6 +484,10 @@ class ModbusDataManager:
         make the read-back observe a value belonging to a different operation.
         """
         register_name = _canonical_register_name(register_name, "holding")
+        if self.read_only:
+            raise ReadOnlyModeError(
+                f"Write to {register_name} rejected: read-only mode is enabled"
+            )
         async with self.io.atomic(f"write {register_name}"):
             result = await self._repository.write_holding_register(register_name, value)
             if result is not None:
@@ -499,6 +504,10 @@ class ModbusDataManager:
         See :meth:`write_holding_register` for the transaction semantics.
         """
         register_name = _canonical_register_name(register_name, "coil")
+        if self.read_only:
+            raise ReadOnlyModeError(
+                f"Write to {register_name} rejected: read-only mode is enabled"
+            )
         async with self.io.atomic(f"write {register_name}"):
             result = await self._repository.write_coil_register(register_name, value)
             if result is not None:

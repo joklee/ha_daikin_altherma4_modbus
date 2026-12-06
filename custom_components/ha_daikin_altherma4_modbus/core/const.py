@@ -17,6 +17,7 @@ DEFAULT_PORT = 502
 # Configuration constants
 CONF_DEMO_MODE = "demo_mode"
 CONF_ELECTRIC_POWER_SENSOR = "electric_power_sensor"
+CONF_READ_ONLY = "read_only"
 CONF_HA = "ha"
 CONF_INTEGRATION = "integration"
 CONF_MODBUS = "modbus"

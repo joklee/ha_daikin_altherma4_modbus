@@ -1039,3 +1039,95 @@ class TestServiceWriteFailures:
 
         with pytest.raises(HomeAssistantError):
             await async_set_dhw_state(call)
+
+
+class TestReadOnlyModeServices:
+    """Read-only mode blocks every write service except refresh_connection."""
+
+    def _call(self, hass, mock_config_entry, mock_runtime_data, service, data):
+        mock_config_entry.runtime_data = mock_runtime_data
+        hass.config_entries.async_get_entry.return_value = mock_config_entry
+        return ServiceCall(
+            hass=hass,
+            domain=DOMAIN,
+            service=service,
+            data={"config_entry_id": "test_entry_id", **data},
+        )
+
+    async def test_write_service_rejected_in_read_only(
+        self, hass, mock_config_entry, mock_runtime_data
+    ):
+        mock_runtime_data.manager.read_only = True
+        call = self._call(
+            hass,
+            mock_config_entry,
+            mock_runtime_data,
+            SERVICE_SET_OPERATION_MODE,
+            {"operation_mode": "heat"},
+        )
+
+        with pytest.raises(ServiceValidationError) as exc_info:
+            await async_set_operation_mode(call)
+
+        assert exc_info.value.translation_key == "read_only_mode"
+        mock_runtime_data.coordinator.data_manager.write_holding_register.assert_not_awaited()
+
+    async def test_refresh_connection_allowed_in_read_only(
+        self, hass, mock_config_entry, mock_runtime_data
+    ):
+        mock_runtime_data.manager.read_only = True
+        mock_runtime_data.manager.refresh_connection = AsyncMock()
+        call = self._call(
+            hass, mock_config_entry, mock_runtime_data, SERVICE_REFRESH_CONNECTION, {}
+        )
+
+        await async_refresh_connection(call)
+
+        mock_runtime_data.manager.refresh_connection.assert_awaited_once()
+
+    async def test_guarded_write_maps_read_only_error(
+        self, hass, mock_config_entry, mock_runtime_data
+    ):
+        from homeassistant.exceptions import HomeAssistantError
+
+        from custom_components.ha_daikin_altherma4_modbus.core.exceptions import (
+            ReadOnlyModeError,
+        )
+
+        mock_runtime_data.manager.read_only = False
+        mock_runtime_data.coordinator.data_manager.write_holding_register = AsyncMock(
+            side_effect=ReadOnlyModeError("read-only")
+        )
+        call = self._call(
+            hass,
+            mock_config_entry,
+            mock_runtime_data,
+            SERVICE_SET_OPERATION_MODE,
+            {"operation_mode": "heat"},
+        )
+
+        with pytest.raises(HomeAssistantError) as exc_info:
+            await async_set_operation_mode(call)
+
+        assert exc_info.value.translation_key == "read_only_mode"
+
+    async def test_start_heatup_rejected_in_read_only(
+        self, hass, mock_config_entry, mock_runtime_data
+    ):
+        from custom_components.ha_daikin_altherma4_modbus.integration.services import (
+            async_start_dhw_single_heatup,
+        )
+
+        mock_runtime_data.manager.read_only = True
+        call = self._call(
+            hass,
+            mock_config_entry,
+            mock_runtime_data,
+            SERVICE_START_DHW_SINGLE_HEATUP,
+            {"target_temperature": 55},
+        )
+
+        with pytest.raises(ServiceValidationError) as exc_info:
+            await async_start_dhw_single_heatup(call)
+
+        assert exc_info.value.translation_key == "read_only_mode"

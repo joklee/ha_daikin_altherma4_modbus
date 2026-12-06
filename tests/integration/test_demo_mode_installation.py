@@ -127,10 +127,12 @@ def _load_integration_module(monkeypatch):
             demo_mode,
             entry=None,
             unit_id=None,
+            read_only=False,
         ):
             self.host = host
             self.port = port
             self.demo_mode = demo_mode
+            self.read_only = read_only
             self.normal = SimpleNamespace()
             self.normal.async_add_listener = AsyncMock()
             self.slow = SimpleNamespace()

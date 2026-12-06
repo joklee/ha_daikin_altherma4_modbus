@@ -36,6 +36,7 @@ class CoordinatorManager:
         demo_mode: bool = False,
         entry=None,
         unit_id: int | None = None,
+        read_only: bool = False,
     ):
         """Initialize the coordinator manager."""
         self.hass = hass
@@ -44,6 +45,7 @@ class CoordinatorManager:
         self.demo_mode = demo_mode
         self.entry = entry
         self.unit_id = unit_id
+        self.read_only = bool(read_only)
 
         # One I/O lock for the whole integration. Every regular physical
         # request (polls, writes, read-backs, reconnect, diagnostics) runs
@@ -52,11 +54,13 @@ class CoordinatorManager:
         self.io = ModbusIO()
 
         normal_data_manager = ModbusDataManager(
-            host, port, self.io, demo_mode, hass, entry, unit_id
+            host, port, self.io, demo_mode, hass, entry, unit_id, self.read_only
         )
         slow_data_manager = ModbusDataManager(
-            host, port, self.io, demo_mode, hass, entry, unit_id
+            host, port, self.io, demo_mode, hass, entry, unit_id, self.read_only
         )
+        self.normal_data_manager = normal_data_manager
+        self.slow_data_manager = slow_data_manager
 
         # Create coordinators over the manager-owned data managers.
         self.normal_coordinator = DaikinAlthermaNormalCoordinator(
@@ -78,6 +82,29 @@ class CoordinatorManager:
             "normal": self.normal_coordinator,
             "slow": self.slow_coordinator,
         }
+
+    def set_read_only(self, enabled: bool) -> None:
+        """Apply the read-only mode to every data manager immediately.
+
+        Called from the config-entry options update listener so the option
+        can be toggled at runtime without a reload. The data managers reject
+        writes before any Modbus I/O, so entities and services are covered
+        without touching each platform.
+        """
+        enabled = bool(enabled)
+        changed = self.read_only != enabled
+        self.read_only = enabled
+        for coordinator in self.coordinators.values():
+            data_manager = getattr(coordinator, "data_manager", None)
+            if data_manager is not None:
+                data_manager.read_only = enabled
+        if changed:
+            _LOGGER.info(
+                "Read-only mode %s for %s:%s",
+                "enabled" if enabled else "disabled",
+                self.host,
+                self.port,
+            )
 
     async def async_setup(self):
         """Set up all coordinators using the normal DataUpdateCoordinator lifecycle."""

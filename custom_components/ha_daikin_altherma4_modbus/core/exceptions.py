@@ -29,6 +29,10 @@ class ModbusWriteException(DaikinModbusException):
     """Exception raised when Modbus write operation fails."""
 
 
+class ReadOnlyModeError(DaikinModbusException):
+    """Exception raised when a write is attempted in read-only mode."""
+
+
 class ModbusTimeoutException(DaikinModbusException):
     """Exception raised when Modbus operation times out."""
 

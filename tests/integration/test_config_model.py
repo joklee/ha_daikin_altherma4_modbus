@@ -291,6 +291,7 @@ def _load_config_flow_module(monkeypatch):
     const_module.CONF_SLOW_SCAN_INTERVAL = "slow_scan_interval"
     const_module.CONF_UNIT = "unit"
     const_module.CONF_UNIT_ID = "unit_id"
+    const_module.CONF_READ_ONLY = "read_only"
     const_module.DEFAULT_UNIT_ID = 1
     const_module.SLOW_SCAN_INTERVAL = 600
     const_module.NORMAL_SCAN_INTERVAL = 10
@@ -425,6 +426,7 @@ def _load_integration_module(monkeypatch):
     const_module.CONF_SLOW_SCAN_INTERVAL = "slow_scan_interval"
     const_module.CONF_UNIT = "unit"
     const_module.CONF_UNIT_ID = "unit_id"
+    const_module.CONF_READ_ONLY = "read_only"
     const_module.DEFAULT_UNIT_ID = 1
     const_module.SLOW_SCAN_INTERVAL = 600
     const_module.NORMAL_SCAN_INTERVAL = 10
@@ -458,6 +460,7 @@ def _load_integration_module(monkeypatch):
             demo_mode,
             entry=None,
             unit_id=None,
+            read_only=False,
         ):
             self.normal = FakeCoordinator()
             self.slow = FakeCoordinator()
@@ -672,6 +675,7 @@ async def test_config_flow_user_step_separates_data_and_options(monkeypatch):
         "slow_scan_interval": 900,
         "electric_power_sensor": "sensor.grid_power",
         "demo_mode": True,
+        "read_only": False,
     }
 
 
@@ -701,6 +705,7 @@ async def test_options_flow_updates_only_options(monkeypatch):
         "slow_scan_interval": 1200,
         "electric_power_sensor": "sensor.new_power",
         "demo_mode": True,
+        "read_only": False,
     }
     assert entry.data == {"host": "192.168.1.10", "port": 502}
 
