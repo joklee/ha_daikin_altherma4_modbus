@@ -416,6 +416,62 @@ async def test_writes_allowed_again_after_read_only_disabled():
     manager._repository.write_holding_register.assert_awaited_once_with("holding_3", 1)
 
 
+async def test_queued_write_rejects_after_read_only_flip():
+    """A write queued behind the I/O lock re-checks read-only and fails."""
+    manager = _manager()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocking_write(_name, _value):
+        started.set()
+        await release.wait()
+        return True
+
+    manager._repository = _repository(
+        write_holding_register=blocking_write,
+        read_holding_register=AsyncMock(return_value=1),
+    )
+
+    first = asyncio.create_task(manager.write_holding_register("holding_3", 1))
+    await started.wait()
+    queued = asyncio.create_task(manager.write_holding_register("holding_3", 2))
+    await asyncio.sleep(0)
+
+    manager.read_only = True
+    release.set()
+
+    assert await first is True
+    with pytest.raises(ReadOnlyModeError):
+        await queued
+
+
+async def test_wait_for_pending_writes_waits_for_active_write():
+    """The read-only barrier only finishes after the active write releases."""
+    manager = _manager()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocking_write(_name, _value):
+        started.set()
+        await release.wait()
+        return True
+
+    manager._repository = _repository(
+        write_holding_register=blocking_write,
+        read_holding_register=AsyncMock(return_value=1),
+    )
+
+    write_task = asyncio.create_task(manager.write_holding_register("holding_3", 1))
+    await started.wait()
+    drain_task = asyncio.create_task(manager.wait_for_pending_writes())
+    await asyncio.sleep(0)
+    assert not drain_task.done()
+
+    release.set()
+    await write_task
+    await drain_task
+
+
 async def test_coordinator_notify_failure_is_swallowed():
     """A failing async_set_updated_data only warns."""
 

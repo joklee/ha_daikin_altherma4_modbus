@@ -193,6 +193,36 @@ def _validate_common_values(
     return errors
 
 
+def _runtime_manager(entry):
+    """Return the coordinator manager of a loaded entry, if available."""
+    runtime_data = getattr(entry, "runtime_data", None)
+    return getattr(runtime_data, "manager", None)
+
+
+def _active_write_sessions(entry) -> int:
+    """Return the number of running write services for an entry.
+
+    Only real integer counters count; mocks in tests must not make the flow
+    think a service is running.
+    """
+    sessions = getattr(_runtime_manager(entry), "active_write_sessions", 0)
+    if isinstance(sessions, bool) or not isinstance(sessions, int):
+        return 0
+    return sessions
+
+
+def _apply_read_only_now(entry, enabled: bool) -> bool:
+    """Flip the live read-only flags synchronously, if the manager is real."""
+    manager = _runtime_manager(entry)
+    if not isinstance(getattr(manager, "read_only", None), bool):
+        return False
+    apply = getattr(manager, "apply_read_only", None)
+    if not callable(apply):
+        return False
+    apply(enabled)
+    return True
+
+
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Minimaler Config Flow für Daikin Altherma 4 Modbus."""
 
@@ -328,6 +358,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
             demo_mode = user_input.get("demo_mode", False)
             read_only = bool(user_input.get(CONF_READ_ONLY, current_read_only))
+            enabling_read_only = read_only and not current_read_only
 
             errors = _validate_common_values(
                 host=host,
@@ -336,6 +367,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 slow_scan_interval=slow_scan_interval,
                 unit_id=unit_id,
             )
+            # A running write service must not be interrupted halfway.
+            if (
+                not errors
+                and enabling_read_only
+                and _active_write_sessions(config_entry) > 0
+            ):
+                errors[CONF_READ_ONLY] = "read_only_busy"
             if errors:
                 return self.async_show_form(
                     step_id="reauth",
@@ -374,7 +412,20 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if electric_power_sensor:
                 new_options["electric_power_sensor"] = electric_power_sensor
 
+            # Re-check right before flipping the flag: the connection test
+            # above yielded, so a write service may have started meanwhile.
+            if enabling_read_only and _active_write_sessions(config_entry) > 0:
+                return self.async_show_form(
+                    step_id="reauth",
+                    data_schema=_build_reauth_schema(host, port, unit_id, read_only),
+                    errors={CONF_READ_ONLY: "read_only_busy"},
+                )
+
             # data_updates preserves unknown data keys on the entry
+            if enabling_read_only:
+                # Flip the live flag before the flow yields so a new write
+                # service cannot start between the busy check and the reload.
+                _apply_read_only_now(config_entry, True)
             return self.async_update_reload_and_abort(
                 config_entry,
                 unique_id=_connection_unique_id(host, port, unit_id),
@@ -425,6 +476,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "slow_scan_interval", SLOW_SCAN_INTERVAL
             )
             read_only = bool(user_input.get(CONF_READ_ONLY, current_read_only))
+            enabling_read_only = read_only and not current_read_only
 
             errors = _validate_common_values(
                 host=host,
@@ -433,6 +485,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 slow_scan_interval=slow_scan_interval,
                 unit_id=unit_id,
             )
+            # A running write service must not be interrupted halfway.
+            if (
+                not errors
+                and enabling_read_only
+                and _active_write_sessions(reconfigure_entry) > 0
+            ):
+                errors[CONF_READ_ONLY] = "read_only_busy"
             if errors:
                 return self.async_show_form(
                     step_id="reconfigure",
@@ -473,7 +532,22 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if electric_power_sensor:
                 new_options["electric_power_sensor"] = electric_power_sensor
 
+            # Re-check right before flipping the flag: the connection test
+            # above yielded, so a write service may have started meanwhile.
+            if enabling_read_only and _active_write_sessions(reconfigure_entry) > 0:
+                return self.async_show_form(
+                    step_id="reconfigure",
+                    data_schema=_build_reconfigure_schema(
+                        host, port, unit_id, read_only
+                    ),
+                    errors={CONF_READ_ONLY: "read_only_busy"},
+                )
+
             # data_updates preserves unknown data keys on the entry
+            if enabling_read_only:
+                # Flip the live flag before the flow yields so a new write
+                # service cannot start between the busy check and the reload.
+                _apply_read_only_now(reconfigure_entry, True)
             return self.async_update_reload_and_abort(
                 reconfigure_entry,
                 unique_id=_connection_unique_id(host, port, unit_id),
@@ -518,12 +592,24 @@ class OptionsFlow(config_entries.OptionsFlow):
             slow_scan_interval = user_input.get(
                 "slow_scan_interval", SLOW_SCAN_INTERVAL
             )
+            requested_read_only = bool(
+                user_input.get(CONF_READ_ONLY, current_read_only)
+            )
+            enabling_read_only = requested_read_only and not current_read_only
             errors = _validate_common_values(
                 host=None,
                 port=None,
                 scan_interval=scan_interval,
                 slow_scan_interval=slow_scan_interval,
             )
+
+            # A running write service must not be interrupted halfway.
+            if (
+                not errors
+                and enabling_read_only
+                and _active_write_sessions(self._config_entry) > 0
+            ):
+                errors[CONF_READ_ONLY] = "read_only_busy"
 
             # If no errors, proceed with update
             if not errors:
@@ -534,15 +620,24 @@ class OptionsFlow(config_entries.OptionsFlow):
                     "scan_interval": scan_interval,
                     "slow_scan_interval": slow_scan_interval,
                     "demo_mode": user_input.get("demo_mode", False),
-                    CONF_READ_ONLY: bool(
-                        user_input.get(CONF_READ_ONLY, current_read_only)
-                    ),
+                    CONF_READ_ONLY: requested_read_only,
                 }
                 if electric_power_sensor:
                     options_data["electric_power_sensor"] = electric_power_sensor
 
+                # Flip the live flag synchronously before the flow yields so
+                # no new write service can start while the options are saved.
+                applied = False
+                if enabling_read_only:
+                    applied = _apply_read_only_now(self._config_entry, True)
+
                 _LOGGER.debug("Updating config entry options: %s", options_data)
-                return self.async_create_entry(title="", data=options_data)
+                try:
+                    return self.async_create_entry(title="", data=options_data)
+                except Exception:
+                    if applied:
+                        _apply_read_only_now(self._config_entry, False)
+                    raise
 
         # Get current values
         current_scan_interval = entry_value(

@@ -75,7 +75,8 @@
       }
     },
     "error": {
-      "invalid_unit_id": "Unit-ID moet tussen 1 en 247 liggen."
+      "invalid_unit_id": "Unit-ID moet tussen 1 en 247 liggen.",
+      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijvende service actief is. Probeer het opnieuw zodra deze is afgerond."
     },
     "abort": {
       "unsupported_temperature_unit": "De Daikin Altherma 4-integratie vereist het metrische eenheidssysteem (°C). Home Assistant is momenteel ingesteld op {temperature_unit}. Wijzig het eenheidssysteem naar metrisch en probeer het opnieuw."
@@ -101,6 +102,9 @@
           "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar"
         }
       }
+    },
+    "error": {
+      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijvende service actief is. Probeer het opnieuw zodra deze is afgerond."
     }
   },
   "device": {

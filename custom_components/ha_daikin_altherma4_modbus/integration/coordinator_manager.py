@@ -46,6 +46,7 @@ class CoordinatorManager:
         self.entry = entry
         self.unit_id = unit_id
         self.read_only = bool(read_only)
+        self._active_write_sessions = 0
 
         # One I/O lock for the whole integration. Every regular physical
         # request (polls, writes, read-backs, reconnect, diagnostics) runs
@@ -83,13 +84,30 @@ class CoordinatorManager:
             "slow": self.slow_coordinator,
         }
 
-    def set_read_only(self, enabled: bool) -> None:
-        """Apply the read-only mode to every data manager immediately.
+    @property
+    def active_write_sessions(self) -> int:
+        """Return the number of write services currently running."""
+        return self._active_write_sessions
 
-        Called from the config-entry options update listener so the option
-        can be toggled at runtime without a reload. The data managers reject
-        writes before any Modbus I/O, so entities and services are covered
-        without touching each platform.
+    def begin_write_session(self) -> None:
+        """Mark the start of a write service.
+
+        Read-only activation is refused while at least one session is
+        active, so a multi-step service is never interrupted halfway.
+        """
+        self._active_write_sessions += 1
+
+    def end_write_session(self) -> None:
+        """Mark the end of a write service."""
+        if self._active_write_sessions > 0:
+            self._active_write_sessions -= 1
+
+    def apply_read_only(self, enabled: bool) -> None:
+        """Set the read-only flags without waiting for I/O.
+
+        Config flows call this synchronously after their busy check so the
+        flags change before the flow yields control again. That closes the
+        window in which a new write service could start.
         """
         enabled = bool(enabled)
         changed = self.read_only != enabled
@@ -105,6 +123,25 @@ class CoordinatorManager:
                 self.host,
                 self.port,
             )
+
+    async def set_read_only(self, enabled: bool) -> None:
+        """Apply read-only mode and drain in-flight single writes.
+
+        The flags are flipped synchronously first. When enabling, the shared
+        I/O lock is then acquired and released as a barrier: any write that
+        started before the toggle has finished, and any write still waiting
+        for the lock rejects on its check inside the lock.
+        """
+        enabled = bool(enabled)
+        self.apply_read_only(enabled)
+        if enabled:
+            # Let the data managers drain the shared I/O lock. They own the
+            # transport primitive; the manager only owns and injects the IO.
+            for coordinator in self.coordinators.values():
+                data_manager = getattr(coordinator, "data_manager", None)
+                drain = getattr(data_manager, "wait_for_pending_writes", None)
+                if callable(drain):
+                    await drain()
 
     async def async_setup(self):
         """Set up all coordinators using the normal DataUpdateCoordinator lifecycle."""

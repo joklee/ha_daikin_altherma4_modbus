@@ -193,6 +193,9 @@ controlled by another system.
   read-only mode is disabled.
 - The option can be toggled at runtime via **Configure**; it takes effect
   immediately without a restart or reload.
+- Enabling read-only mode is refused with a translated `read_only_busy` error
+  while a write service is still running, so a multi-step service is never
+  interrupted halfway. Try again once the service has finished.
 
 ### Changing Options
 

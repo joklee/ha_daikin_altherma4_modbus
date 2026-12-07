@@ -75,7 +75,8 @@
       }
     },
     "error": {
-      "invalid_unit_id": "Die Unit-ID muss zwischen 1 und 247 liegen."
+      "invalid_unit_id": "Die Unit-ID muss zwischen 1 und 247 liegen.",
+      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein schreibender Service läuft. Bitte versuche es erneut, wenn dieser beendet ist."
     },
     "abort": {
       "unsupported_temperature_unit": "Die Daikin Altherma 4 Integration setzt das metrische Einheitensystem (°C) voraus. Home Assistant ist derzeit auf {temperature_unit} eingestellt. Stelle das Einheitensystem auf metrisch um und versuche es erneut."
@@ -101,6 +102,9 @@
           "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar"
         }
       }
+    },
+    "error": {
+      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein schreibender Service läuft. Bitte versuche es erneut, wenn dieser beendet ist."
     }
   },
   "device": {

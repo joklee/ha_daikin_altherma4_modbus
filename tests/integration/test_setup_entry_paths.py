@@ -302,7 +302,7 @@ async def test_options_listener_applies_read_only_live():
     """Enabling read-only applies immediately and stops a running heat-up."""
     import custom_components.ha_daikin_altherma4_modbus as integration
 
-    manager = SimpleNamespace(read_only=False, set_read_only=MagicMock())
+    manager = SimpleNamespace(read_only=False, set_read_only=AsyncMock())
     entry = SimpleNamespace(
         entry_id="entry-id",
         options={"read_only": True},
@@ -314,7 +314,7 @@ async def test_options_listener_applies_read_only_live():
     ) as cancel:
         await integration._async_options_updated(SimpleNamespace(), entry)
 
-    manager.set_read_only.assert_called_once_with(True)
+    manager.set_read_only.assert_awaited_once_with(True)
     cancel.assert_awaited_once_with("entry-id")
 
 
@@ -322,7 +322,7 @@ async def test_options_listener_disabling_read_only_keeps_heatup():
     """Disabling read-only applies immediately without cancelling a heat-up."""
     import custom_components.ha_daikin_altherma4_modbus as integration
 
-    manager = SimpleNamespace(read_only=True, set_read_only=MagicMock())
+    manager = SimpleNamespace(read_only=True, set_read_only=AsyncMock())
     entry = SimpleNamespace(
         entry_id="entry-id",
         options={"read_only": False},
@@ -334,5 +334,5 @@ async def test_options_listener_disabling_read_only_keeps_heatup():
     ) as cancel:
         await integration._async_options_updated(SimpleNamespace(), entry)
 
-    manager.set_read_only.assert_called_once_with(False)
+    manager.set_read_only.assert_awaited_once_with(False)
     cancel.assert_not_awaited()

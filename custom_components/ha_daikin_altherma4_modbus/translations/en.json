@@ -75,7 +75,8 @@
       }
     },
     "error": {
-      "invalid_unit_id": "Unit ID must be between 1 and 247."
+      "invalid_unit_id": "Unit ID must be between 1 and 247.",
+      "read_only_busy": "Read-only mode cannot be enabled while a write service is still running. Try again once it has finished."
     },
     "abort": {
       "unsupported_temperature_unit": "The Daikin Altherma 4 integration requires the metric unit system (°C). Home Assistant is currently configured for {temperature_unit}. Change the unit system to metric and try again."
@@ -101,6 +102,9 @@
           "read_only": "Block all write access to the heat pump while keeping entities visible"
         }
       }
+    },
+    "error": {
+      "read_only_busy": "Read-only mode cannot be enabled while a write service is still running. Try again once it has finished."
     }
   },
   "device": {

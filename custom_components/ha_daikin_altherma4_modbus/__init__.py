@@ -46,7 +46,7 @@ async def _async_options_updated(hass, entry) -> None:
         return
 
     read_only = bool(entry_value(entry, CONF_READ_ONLY, False))
-    manager.set_read_only(read_only)
+    await manager.set_read_only(read_only)
     if read_only:
         # A running heat-up cannot restore the device state without writes.
         # Stop it locally; its cleanup skips writes while read-only is on and

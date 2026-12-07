@@ -5,6 +5,7 @@ import logging
 import time
 import weakref
 from datetime import timedelta
+from functools import wraps
 
 try:
     import voluptuous as vol
@@ -363,6 +364,42 @@ if HAS_HA:
                     translation_key="read_only_mode",
                 )
         return entry
+
+    def _track_write_session(handler):
+        """Run a write service while marking it active for read-only.
+
+        The options flow refuses to enable read-only while a write service
+        is still running. The counter is released in ``finally`` so an
+        exception or cancellation cannot leave it stuck.
+        """
+
+        @wraps(handler)
+        async def wrapped(call):
+            entry = _get_entry_and_validate(call.hass, call.data[ATTR_CONFIG_ENTRY_ID])
+            manager = getattr(getattr(entry, "runtime_data", None), "manager", None)
+            begin = getattr(manager, "begin_write_session", None)
+            if not callable(begin):
+                return await handler(call)
+
+            begin()
+            try:
+                return await handler(call)
+            finally:
+                end = getattr(manager, "end_write_session", None)
+                if callable(end):
+                    end()
+
+        return wrapped
+
+    def _register_write_service(hass, service, handler, schema):
+        """Register a service that changes device state (not read-only)."""
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            service,
+            _track_write_session(handler),
+            schema=schema,
+        )
 
     # ------------------------------------------------------------------
     # DHW single heat-up helpers: freshness, direct reads, persistence
@@ -1540,110 +1577,95 @@ def register_services(hass) -> None:
     """Register integration services."""
     if not HAS_HA:
         return
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_OPERATION_MODE,
         async_set_operation_mode,
-        schema=SERVICE_SET_OPERATION_MODE_SCHEMA,
+        SERVICE_SET_OPERATION_MODE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_DHW_STATE,
         async_set_dhw_state,
-        schema=SERVICE_SET_DHW_STATE_SCHEMA,
+        SERVICE_SET_DHW_STATE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_MAIN_ZONE_STATE,
         async_set_main_zone_state,
-        schema=SERVICE_SET_MAIN_ZONE_STATE_SCHEMA,
+        SERVICE_SET_MAIN_ZONE_STATE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_ADDITIONAL_ZONE_STATE,
         async_set_additional_zone_state,
-        schema=SERVICE_SET_ADDITIONAL_ZONE_STATE_SCHEMA,
+        SERVICE_SET_ADDITIONAL_ZONE_STATE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_SMART_GRID_MODE,
         async_set_smart_grid_mode,
-        schema=SERVICE_SET_SMART_GRID_MODE_SCHEMA,
+        SERVICE_SET_SMART_GRID_MODE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_QUIET_MODE,
         async_set_quiet_mode,
-        schema=SERVICE_SET_QUIET_MODE_SCHEMA,
+        SERVICE_SET_QUIET_MODE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_DHW_BOOSTER_MODE,
         async_set_dhw_booster_mode,
-        schema=SERVICE_SET_DHW_BOOSTER_MODE_SCHEMA,
+        SERVICE_SET_DHW_BOOSTER_MODE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_DHW_SINGLE_HEATUP,
         async_set_dhw_single_heatup,
-        schema=SERVICE_SET_DHW_SINGLE_HEATUP_SCHEMA,
+        SERVICE_SET_DHW_SINGLE_HEATUP_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_START_DHW_SINGLE_HEATUP,
         async_start_dhw_single_heatup,
-        schema=SERVICE_START_DHW_SINGLE_HEATUP_SCHEMA,
+        SERVICE_START_DHW_SINGLE_HEATUP_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_POWER_LIMIT,
         async_set_power_limit,
-        schema=SERVICE_SET_POWER_LIMIT_SCHEMA,
+        SERVICE_SET_POWER_LIMIT_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_HEATING_OFFSET,
         async_set_heating_offset,
-        schema=SERVICE_SET_HEATING_OFFSET_SCHEMA,
+        SERVICE_SET_HEATING_OFFSET_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_COOLING_OFFSET,
         async_set_cooling_offset,
-        schema=SERVICE_SET_COOLING_OFFSET_SCHEMA,
+        SERVICE_SET_COOLING_OFFSET_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_ROOM_HEATING_SETPOINT,
         async_set_room_heating_setpoint,
-        schema=SERVICE_SET_ROOM_HEATING_SETPOINT_SCHEMA,
+        SERVICE_SET_ROOM_HEATING_SETPOINT_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_ROOM_COOLING_SETPOINT,
         async_set_room_cooling_setpoint,
-        schema=SERVICE_SET_ROOM_COOLING_SETPOINT_SCHEMA,
+        SERVICE_SET_ROOM_COOLING_SETPOINT_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_ADDITIONAL_ZONE_SETPOINT,
         async_set_additional_zone_setpoint,
-        schema=SERVICE_SET_ADDITIONAL_ZONE_SETPOINT_SCHEMA,
+        SERVICE_SET_ADDITIONAL_ZONE_SETPOINT_SCHEMA,
     )
     async_register_admin_service(
         hass,

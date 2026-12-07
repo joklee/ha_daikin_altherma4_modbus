@@ -1,6 +1,7 @@
 """Test service actions for ha_daikin_altherma4_modbus integration."""
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -107,6 +108,40 @@ def mock_runtime_data():
         return_value={"holding_16": {"value": 45.0}}
     )
     return runtime_data
+
+
+async def test_write_session_wrapper_releases_on_exception(monkeypatch):
+    """A failing write service still decrements the active session counter."""
+    from custom_components.ha_daikin_altherma4_modbus.integration import (
+        services as services_module,
+    )
+
+    manager = MagicMock()
+    manager.begin_write_session = MagicMock()
+    manager.end_write_session = MagicMock()
+    entry = SimpleNamespace(runtime_data=SimpleNamespace(manager=manager))
+
+    monkeypatch.setattr(
+        services_module,
+        "_get_entry_and_validate",
+        lambda hass, entry_id: entry,
+    )
+
+    async def failing_handler(call):
+        manager.begin_write_session.assert_called_once_with()
+        raise RuntimeError("service boom")
+
+    wrapped = services_module._track_write_session(failing_handler)
+    call = SimpleNamespace(
+        hass=object(),
+        data={services_module.ATTR_CONFIG_ENTRY_ID: "entry-id"},
+    )
+
+    with pytest.raises(RuntimeError, match="service boom"):
+        await wrapped(call)
+
+    manager.begin_write_session.assert_called_once_with()
+    manager.end_write_session.assert_called_once_with()
 
 
 class TestServiceSetup:
