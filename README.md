@@ -194,8 +194,12 @@ controlled by another system.
 - The option can be toggled at runtime via **Configure**; it takes effect
   immediately without a restart or reload.
 - Enabling read-only mode is refused with a translated `read_only_busy` error
-  while a write service is still running, so a multi-step service is never
-  interrupted halfway. Try again once the service has finished.
+  while a write operation is still running, including a DHW single heat-up
+  that continues in the background. Wait until it finishes, or stop it first
+  with `set_dhw_single_heatup` (`single_heatup: false`), which cancels the
+  background run and restores the previous device state.
+- After disabling read-only mode, a pending DHW recovery is executed
+  automatically; a restart also retries it.
 
 ### Changing Options
 
@@ -644,7 +648,9 @@ automation:
 
 Tip: to start or stop the request immediately without target or timeout
 handling, use the `set_dhw_single_heatup` service with `single_heatup: true`
-or `false`.
+or `false`. Setting `single_heatup: false` also cancels a running background
+heat-up and restores the pre-run state before the service returns. This is the
+documented way to stop a heat-up before enabling read-only mode.
 
 ### Room Temperature Based on Occupancy
 

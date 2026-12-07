@@ -76,7 +76,7 @@
     },
     "error": {
       "invalid_unit_id": "Die Unit-ID muss zwischen 1 und 247 liegen.",
-      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein schreibender Service läuft. Bitte versuche es erneut, wenn dieser beendet ist."
+      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein Schreibvorgang läuft. Warte, bis dieser beendet ist, oder stoppe zuerst eine laufende Brauchwasser-Einzelaufheizung."
     },
     "abort": {
       "unsupported_temperature_unit": "Die Daikin Altherma 4 Integration setzt das metrische Einheitensystem (°C) voraus. Home Assistant ist derzeit auf {temperature_unit} eingestellt. Stelle das Einheitensystem auf metrisch um und versuche es erneut."
@@ -104,7 +104,7 @@
       }
     },
     "error": {
-      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein schreibender Service läuft. Bitte versuche es erneut, wenn dieser beendet ist."
+      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein Schreibvorgang läuft. Warte, bis dieser beendet ist, oder stoppe zuerst eine laufende Brauchwasser-Einzelaufheizung."
     }
   },
   "device": {
@@ -962,7 +962,7 @@
     },
     "set_dhw_single_heatup": {
       "name": "Brauchwasser-Einzelaufheizung setzen",
-      "description": "Einmalige Aufheizungsanforderung für Brauchwasser starten oder stoppen, mit optionalem Sollwert.",
+      "description": "Einmalige Aufheizungsanforderung für Brauchwasser starten oder stoppen, mit optionalem Sollwert. Stoppen bricht auch eine laufende Hintergrundaufheizung ab und stellt den vorherigen Zustand wieder her.",
       "fields": {
         "config_entry_id": {
           "name": "Konfigurationseintrag",
@@ -970,7 +970,7 @@
         },
         "single_heatup": {
           "name": "Einzelaufheizung",
-          "description": "True zum Starten, False zum Stoppen."
+          "description": "True zum Starten, False zum Stoppen und Wiederherstellen des vorherigen Zustands."
         },
         "setpoint": {
           "name": "Sollwert",

@@ -46,12 +46,25 @@ async def _async_options_updated(hass, entry) -> None:
         return
 
     read_only = bool(entry_value(entry, CONF_READ_ONLY, False))
+    was_read_only = bool(getattr(manager, "read_only", False))
     await manager.set_read_only(read_only)
     if read_only:
         # A running heat-up cannot restore the device state without writes.
         # Stop it locally; its cleanup skips writes while read-only is on and
         # keeps the persisted recovery state for a later cleanup.
         await async_cancel_single_heatup(entry.entry_id)
+    elif was_read_only:
+        # Restore or resume a DHW run that was deferred while read-only was
+        # active. Recovery is idempotent and keeps its state on failure.
+        try:
+            await async_recover_dhw_single_heatup(hass, entry)
+        except Exception as err:
+            _LOGGER.warning(
+                "Could not recover DHW single heat-up state for entry %s "
+                "after disabling read-only: %s",
+                entry.entry_id,
+                err,
+            )
 
 
 async def async_migrate_entry(hass, entry) -> bool:

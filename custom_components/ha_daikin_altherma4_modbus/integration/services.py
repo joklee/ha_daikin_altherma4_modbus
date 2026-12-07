@@ -818,6 +818,11 @@ if HAS_HA:
                     await _async_clear_dhw_state(hass, config_entry_id)
                 raise
 
+            if not single_heatup:
+                # Stopping the request must also stop the background monitor
+                # and let it restore the pre-run device state before returning.
+                await _cancel_single_heatup_locked(config_entry_id)
+
             if setpoint is not None:
                 _LOGGER.debug(
                     "Set DHW single heat-up to %s with setpoint %s°C for entry %s",
@@ -1048,6 +1053,7 @@ if HAS_HA:
         hysteresis,
         restore_dhw_off,
         dhw_coil_name,
+        previous_setpoint,
     ) -> None:
         """Background run: heat DHW once until target, timeout or cancel.
 
@@ -1097,8 +1103,11 @@ if HAS_HA:
                 hass,
                 entry,
                 writer,
-                previous_setpoint=None,
-                restore_setpoint=False,
+                previous_setpoint=previous_setpoint,
+                # A cancelled run rolls back the setpoint it overwrote. A
+                # completed run intentionally leaves the target setpoint.
+                restore_setpoint=outcome == "cancelled"
+                and previous_setpoint is not None,
                 restore_dhw_off=restore_dhw_off,
                 dhw_coil_name=dhw_coil_name,
             )
@@ -1108,6 +1117,10 @@ if HAS_HA:
                 state = await _async_load_dhw_state(hass, config_entry_id)
                 if state is not None:
                     state["restore_failed"] = True
+                    if outcome == "cancelled":
+                        # A cancelled run must not resume when read-only is
+                        # disabled later; restore the pre-run state instead.
+                        state["phase"] = "restore_pending"
                     try:
                         await _async_save_dhw_state(hass, config_entry_id, state)
                     except Exception as err:
@@ -1149,6 +1162,60 @@ if HAS_HA:
                     target,
                     current,
                 )
+
+    def _create_dhw_heatup_task(
+        hass,
+        entry,
+        manager,
+        writer,
+        target,
+        timeout_s,
+        hysteresis,
+        restore_dhw_off,
+        dhw_coil_name,
+        previous_setpoint,
+    ):
+        """Create the background run and hold a write session for its lifetime.
+
+        The session is acquired before the task exists so read-only activation
+        cannot slip in between. A done callback releases it exactly once, even
+        when the task is cancelled before its coroutine starts.
+        """
+        config_entry_id = entry.entry_id
+        begin = getattr(manager, "begin_write_session", None)
+        end = getattr(manager, "end_write_session", None)
+        tracked = callable(begin) and callable(end)
+        if tracked:
+            begin()
+        try:
+            task = hass.async_create_task(
+                _run_dhw_single_heatup(
+                    hass,
+                    entry,
+                    manager,
+                    writer,
+                    target,
+                    timeout_s,
+                    hysteresis,
+                    restore_dhw_off,
+                    dhw_coil_name,
+                    previous_setpoint,
+                ),
+                name=f"{DOMAIN}_dhw_single_heatup_{config_entry_id}",
+            )
+        except BaseException:
+            if tracked:
+                end()
+            raise
+        if tracked:
+            task.add_done_callback(lambda _task: end())
+        _SINGLE_HEATUP_TASKS[config_entry_id] = task
+        if task.done():
+            # Eager task already finalized before registration (stop written,
+            # event fired); drop the stale handle. The done callback still
+            # releases the write session.
+            _SINGLE_HEATUP_TASKS.pop(config_entry_id, None)
+        return task
 
     async def async_start_dhw_single_heatup(call) -> None:
         """Heat DHW once to a target temperature with timeout (issue #21).
@@ -1286,25 +1353,18 @@ if HAS_HA:
                     err,
                 )
 
-            task = hass.async_create_task(
-                _run_dhw_single_heatup(
-                    hass,
-                    entry,
-                    manager,
-                    writer,
-                    target,
-                    timeout_s,
-                    hysteresis,
-                    restore_dhw_off,
-                    dhw_coil_name,
-                ),
-                name=f"{DOMAIN}_dhw_single_heatup_{config_entry_id}",
+            _create_dhw_heatup_task(
+                hass,
+                entry,
+                manager,
+                writer,
+                target,
+                timeout_s,
+                hysteresis,
+                restore_dhw_off,
+                dhw_coil_name,
+                previous_setpoint,
             )
-            _SINGLE_HEATUP_TASKS[config_entry_id] = task
-            if task.done():
-                # Eager task already finalized before registration (stop
-                # written, event fired); drop the stale handle.
-                _SINGLE_HEATUP_TASKS.pop(config_entry_id, None)
         _LOGGER.debug(
             "Started DHW single heat-up to %s°C for entry %s (timeout %ss)",
             target,
@@ -1312,23 +1372,27 @@ if HAS_HA:
             timeout_s,
         )
 
+    async def _cancel_single_heatup_locked(config_entry_id: str) -> None:
+        """Cancel and await a running DHW task; the caller holds the lock."""
+        task = _SINGLE_HEATUP_TASKS.pop(config_entry_id, None)
+        if task is None or task.done():
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        except Exception as err:
+            _LOGGER.debug(
+                "DHW single heat-up task for entry %s ended with: %s",
+                config_entry_id,
+                err,
+            )
+
     async def async_cancel_single_heatup(config_entry_id: str) -> None:
         """Cancel a running DHW single heat-up, if any (used on unload)."""
         async with _single_heatup_lock(config_entry_id):
-            task = _SINGLE_HEATUP_TASKS.pop(config_entry_id, None)
-            if task is None or task.done():
-                return
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-            except Exception as err:
-                _LOGGER.debug(
-                    "DHW single heat-up task for entry %s ended with: %s",
-                    config_entry_id,
-                    err,
-                )
+            await _cancel_single_heatup_locked(config_entry_id)
 
     async def async_recover_dhw_single_heatup(hass, entry) -> None:
         """Recover an interrupted DHW single heat-up after a restart.
@@ -1460,23 +1524,18 @@ if HAS_HA:
                     target,
                     remaining,
                 )
-                task = hass.async_create_task(
-                    _run_dhw_single_heatup(
-                        hass,
-                        entry,
-                        manager,
-                        writer,
-                        target,
-                        remaining,
-                        hysteresis,
-                        restore_dhw_off,
-                        dhw_coil_name,
-                    ),
-                    name=f"{DOMAIN}_dhw_single_heatup_{config_entry_id}",
+                _create_dhw_heatup_task(
+                    hass,
+                    entry,
+                    manager,
+                    writer,
+                    target,
+                    remaining,
+                    hysteresis,
+                    restore_dhw_off,
+                    dhw_coil_name,
+                    previous_setpoint,
                 )
-                _SINGLE_HEATUP_TASKS[config_entry_id] = task
-                if task.done():
-                    _SINGLE_HEATUP_TASKS.pop(config_entry_id, None)
                 return
 
             _LOGGER.info(

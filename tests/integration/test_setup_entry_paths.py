@@ -319,7 +319,7 @@ async def test_options_listener_applies_read_only_live():
 
 
 async def test_options_listener_disabling_read_only_keeps_heatup():
-    """Disabling read-only applies immediately without cancelling a heat-up."""
+    """Disabling read-only applies immediately and retries pending recovery."""
     import custom_components.ha_daikin_altherma4_modbus as integration
 
     manager = SimpleNamespace(read_only=True, set_read_only=AsyncMock())
@@ -329,10 +329,42 @@ async def test_options_listener_disabling_read_only_keeps_heatup():
         runtime_data=SimpleNamespace(manager=manager),
     )
 
-    with mock.patch.object(
-        integration, "async_cancel_single_heatup", new=AsyncMock()
-    ) as cancel:
+    with (
+        mock.patch.object(
+            integration, "async_cancel_single_heatup", new=AsyncMock()
+        ) as cancel,
+        mock.patch.object(
+            integration, "async_recover_dhw_single_heatup", new=AsyncMock()
+        ) as recover,
+    ):
         await integration._async_options_updated(SimpleNamespace(), entry)
 
     manager.set_read_only.assert_awaited_once_with(False)
     cancel.assert_not_awaited()
+    recover.assert_awaited_once_with(mock.ANY, entry)
+
+
+async def test_options_listener_other_change_does_not_run_recovery():
+    """A regular options change does not trigger DHW recovery."""
+    import custom_components.ha_daikin_altherma4_modbus as integration
+
+    manager = SimpleNamespace(read_only=False, set_read_only=AsyncMock())
+    entry = SimpleNamespace(
+        entry_id="entry-id",
+        options={"read_only": False},
+        runtime_data=SimpleNamespace(manager=manager),
+    )
+
+    with (
+        mock.patch.object(
+            integration, "async_cancel_single_heatup", new=AsyncMock()
+        ) as cancel,
+        mock.patch.object(
+            integration, "async_recover_dhw_single_heatup", new=AsyncMock()
+        ) as recover,
+    ):
+        await integration._async_options_updated(SimpleNamespace(), entry)
+
+    manager.set_read_only.assert_awaited_once_with(False)
+    cancel.assert_not_awaited()
+    recover.assert_not_awaited()

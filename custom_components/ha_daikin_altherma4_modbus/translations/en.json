@@ -76,7 +76,7 @@
     },
     "error": {
       "invalid_unit_id": "Unit ID must be between 1 and 247.",
-      "read_only_busy": "Read-only mode cannot be enabled while a write service is still running. Try again once it has finished."
+      "read_only_busy": "Read-only mode cannot be enabled while a write operation is still running. Wait until it finishes, or stop a running DHW single heat-up first."
     },
     "abort": {
       "unsupported_temperature_unit": "The Daikin Altherma 4 integration requires the metric unit system (°C). Home Assistant is currently configured for {temperature_unit}. Change the unit system to metric and try again."
@@ -104,7 +104,7 @@
       }
     },
     "error": {
-      "read_only_busy": "Read-only mode cannot be enabled while a write service is still running. Try again once it has finished."
+      "read_only_busy": "Read-only mode cannot be enabled while a write operation is still running. Wait until it finishes, or stop a running DHW single heat-up first."
     }
   },
   "device": {
@@ -978,7 +978,7 @@
     },
     "set_dhw_single_heatup": {
       "name": "Set DHW single heat-up",
-      "description": "Start or stop the DHW one-time heat-up request, with an optional setpoint.",
+      "description": "Start or stop the DHW one-time heat-up request, with an optional setpoint. Stopping also cancels a running background heat-up and restores the previous state.",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
@@ -986,7 +986,7 @@
         },
         "single_heatup": {
           "name": "Single heat-up",
-          "description": "True to start, False to stop."
+          "description": "True to start, False to stop and restore the previous state."
         },
         "setpoint": {
           "name": "Setpoint",

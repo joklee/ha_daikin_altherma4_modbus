@@ -79,7 +79,7 @@ def _stub_io(entry, temp):
         return_value={
             "input_43": {"value": temp},
             "coil_1": {"value": 1},
-            "holding_16": {"value": 48.0},
+            "holding_16": {"value": 48.0, "scale": 0.01},
         }
     )
     return writer, manager
@@ -140,6 +140,133 @@ async def test_start_writes_setpoint_and_request(hass, enable_custom_integration
     writer.write_holding_register.assert_any_call("holding_15", 1)
     assert entry.entry_id in _SINGLE_HEATUP_TASKS
     assert not _SINGLE_HEATUP_TASKS[entry.entry_id].done()
+
+
+async def test_background_run_holds_write_session(
+    hass, enable_custom_integrations, monkeypatch
+):
+    """The background heat-up keeps a write session until it ends."""
+    monkeypatch.setattr(services_module, "_DHW_RUN_STATUS_POLL_INTERVAL", 30.0)
+    entry = await _setup_demo(hass)
+    _, manager = _stub_io(entry, temp=30.0)
+
+    await async_start_dhw_single_heatup(
+        _call(hass, entry.entry_id, target_temperature=48.0)
+    )
+    assert manager.active_write_sessions == 1
+
+    await async_cancel_single_heatup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert manager.active_write_sessions == 0
+
+
+async def test_write_session_released_when_run_finishes(
+    hass, enable_custom_integrations
+):
+    """The lease is released when the background run ends on its own."""
+    entry = await _setup_demo(hass)
+    _, manager = _stub_io(entry, temp=48.0)
+
+    await async_start_dhw_single_heatup(
+        _call(hass, entry.entry_id, target_temperature=48.0)
+    )
+    await hass.async_block_till_done()
+
+    assert manager.active_write_sessions == 0
+
+
+async def test_options_flow_refuses_read_only_while_heatup_runs(
+    hass, enable_custom_integrations, monkeypatch
+):
+    """The options flow sees the background run as an active write session."""
+    monkeypatch.setattr(services_module, "_DHW_RUN_STATUS_POLL_INTERVAL", 30.0)
+    entry = await _setup_demo(hass)
+    _stub_io(entry, temp=30.0)
+
+    await async_start_dhw_single_heatup(
+        _call(hass, entry.entry_id, target_temperature=48.0)
+    )
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "scan_interval": 5,
+            "slow_scan_interval": 30,
+            "demo_mode": True,
+            "read_only": True,
+        },
+    )
+
+    assert result["type"] == "form"
+    assert result["errors"] == {"read_only": "read_only_busy"}
+    assert entry.options.get("read_only", False) is False
+
+    await async_cancel_single_heatup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_stopping_single_heatup_cancels_and_restores(
+    hass, enable_custom_integrations, monkeypatch
+):
+    """Stopping via set_dhw_single_heatup cancels the run and restores state."""
+    monkeypatch.setattr(services_module, "_DHW_RUN_STATUS_POLL_INTERVAL", 30.0)
+    entry = await _setup_demo(hass)
+    writer, manager = _stub_io(entry, temp=30.0)
+    events = []
+    hass.bus.async_listen(EVENT_DHW_SINGLE_HEATUP_FINISHED, events.append)
+
+    await async_start_dhw_single_heatup(
+        _call(hass, entry.entry_id, target_temperature=50.0)
+    )
+    assert manager.active_write_sessions == 1
+
+    await services_module.async_set_dhw_single_heatup(
+        _call(hass, entry.entry_id, single_heatup=False)
+    )
+    await hass.async_block_till_done()
+
+    assert entry.entry_id not in _SINGLE_HEATUP_TASKS
+    assert manager.active_write_sessions == 0
+    writer.write_holding_register.assert_any_call("holding_15", 0)
+    writer.write_holding_register.assert_any_call("holding_16", 4800)
+    assert len(events) == 1
+    assert events[0].data["outcome"] == "cancelled"
+
+
+async def test_read_only_cancel_defers_restore_until_disabled(
+    hass, enable_custom_integrations, monkeypatch
+):
+    """A read-only cancel stores restore_pending and restores after disable."""
+    monkeypatch.setattr(services_module, "_DHW_RUN_STATUS_POLL_INTERVAL", 30.0)
+    entry = await _setup_demo(hass)
+    writer, manager = _stub_io(entry, temp=30.0)
+    device = {"holding_15": 1, "holding_16": 4800}
+    writer.read_holding_register = AsyncMock(side_effect=lambda name: device[name])
+
+    await async_start_dhw_single_heatup(
+        _call(hass, entry.entry_id, target_temperature=50.0)
+    )
+    # The run has written its target to the device; that is what recovery
+    # must detect before rolling the setpoint back to the pre-run value.
+    device["holding_16"] = 5000
+    manager.read_only = True
+    await async_cancel_single_heatup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    state = await services_module._async_load_dhw_state(hass, entry.entry_id)
+    assert state is not None
+    assert state["phase"] == "restore_pending"
+    assert state["restore_failed"] is True
+    writer.write_holding_register.assert_any_call("holding_16", 5000)
+
+    manager.read_only = False
+    await services_module.async_recover_dhw_single_heatup(hass, entry)
+    await hass.async_block_till_done()
+
+    writer.write_holding_register.assert_any_call("holding_15", 0)
+    writer.write_holding_register.assert_any_call("holding_16", 4800)
+    assert await services_module._async_load_dhw_state(hass, entry.entry_id) is None
 
 
 async def test_second_start_while_running_rejected(hass, enable_custom_integrations):
@@ -550,8 +677,11 @@ async def test_recovery_resumes_active_run(
     await services_module.async_recover_dhw_single_heatup(hass, entry)
     task = _SINGLE_HEATUP_TASKS.get(entry.entry_id)
     assert task is not None
+    manager = entry.runtime_data.manager
+    assert manager.active_write_sessions == 1
     await asyncio.wait_for(task, timeout=10)
     await hass.async_block_till_done()
+    assert manager.active_write_sessions == 0
 
     writer.write_holding_register.assert_any_call("holding_15", 0)
     assert await services_module._async_load_dhw_state(hass, entry.entry_id) is None

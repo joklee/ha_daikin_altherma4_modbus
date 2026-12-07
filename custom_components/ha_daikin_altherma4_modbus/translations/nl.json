@@ -76,7 +76,7 @@
     },
     "error": {
       "invalid_unit_id": "Unit-ID moet tussen 1 en 247 liggen.",
-      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijvende service actief is. Probeer het opnieuw zodra deze is afgerond."
+      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijfbewerking actief is. Wacht tot deze is afgerond of stop eerst een lopende SWW eenmalige verwarming."
     },
     "abort": {
       "unsupported_temperature_unit": "De Daikin Altherma 4-integratie vereist het metrische eenheidssysteem (°C). Home Assistant is momenteel ingesteld op {temperature_unit}. Wijzig het eenheidssysteem naar metrisch en probeer het opnieuw."
@@ -104,7 +104,7 @@
       }
     },
     "error": {
-      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijvende service actief is. Probeer het opnieuw zodra deze is afgerond."
+      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijfbewerking actief is. Wacht tot deze is afgerond of stop eerst een lopende SWW eenmalige verwarming."
     }
   },
   "device": {
@@ -971,7 +971,7 @@
     },
     "set_dhw_single_heatup": {
       "name": "SWW eenmalig verwarmen instellen",
-      "description": "Eenmalig opwarmverzoek voor SWW starten of stoppen, met optioneel instelpunt.",
+      "description": "Eenmalig opwarmverzoek voor SWW starten of stoppen, met optioneel instelpunt. Stoppen annuleert ook een lopende achtergrondopwarming en herstelt de vorige status.",
       "fields": {
         "config_entry_id": {
           "name": "Configuratie-item",
@@ -979,7 +979,7 @@
         },
         "single_heatup": {
           "name": "Eenmalig verwarmen",
-          "description": "True om te starten, False om te stoppen."
+          "description": "True om te starten, False om te stoppen en de vorige status te herstellen."
         },
         "setpoint": {
           "name": "Instelpunt",
