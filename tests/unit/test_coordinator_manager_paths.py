@@ -262,7 +262,69 @@ def test_manager_shares_one_io_between_data_managers(monkeypatch):
     assert slow_data_manager.io is manager.io
     assert normal_data_manager.io is slow_data_manager.io
     assert manager.broker.io is manager.io
+    assert normal_data_manager.read_only is False
+    assert slow_data_manager.read_only is False
     assert seen == [(normal_data_manager, 10), (slow_data_manager, 600)]
+
+
+async def test_manager_read_only_wiring_and_runtime_toggle(monkeypatch):
+    """Read-only is wired into both data managers and can be toggled live."""
+    from custom_components.ha_daikin_altherma4_modbus.integration import (
+        coordinator_manager as manager_module,
+    )
+
+    class FakeCoordinator:
+        def __init__(self, hass, data_manager, scan_interval):
+            self.data_manager = data_manager
+
+    monkeypatch.setattr(
+        manager_module, "DaikinAlthermaNormalCoordinator", FakeCoordinator
+    )
+    monkeypatch.setattr(
+        manager_module, "DaikinAlthermaSlowCoordinator", FakeCoordinator
+    )
+
+    manager = CoordinatorManager(SimpleNamespace(), "host", 502, read_only=True)
+
+    assert manager.read_only is True
+    assert manager.normal_coordinator.data_manager.read_only is True
+    assert manager.slow_coordinator.data_manager.read_only is True
+
+    await manager.set_read_only(False)
+    assert manager.read_only is False
+    assert manager.normal_coordinator.data_manager.read_only is False
+    assert manager.slow_coordinator.data_manager.read_only is False
+
+
+async def test_set_read_only_tracks_sessions_and_drains_after_flip():
+    """Sessions count down safely and the I/O barrier sees the new flag."""
+    from types import SimpleNamespace
+
+    manager = CoordinatorManager.__new__(CoordinatorManager)
+    manager.read_only = False
+    manager._active_write_sessions = 0
+    manager.host = "host"
+    manager.port = 502
+    observed = []
+
+    class FakeDataManager:
+        async def wait_for_pending_writes(self):
+            observed.append(manager.read_only)
+
+    manager.coordinators = {"normal": SimpleNamespace(data_manager=FakeDataManager())}
+
+    assert manager.active_write_sessions == 0
+    manager.begin_write_session()
+    manager.begin_write_session()
+    assert manager.active_write_sessions == 2
+    manager.end_write_session()
+    manager.end_write_session()
+    manager.end_write_session()
+    assert manager.active_write_sessions == 0
+
+    await manager.set_read_only(True)
+    assert manager.read_only is True
+    assert observed == [True]
 
 
 async def test_normal_poll_delegates_to_data_manager():

@@ -11,6 +11,7 @@
           "slow_scan_interval": "Langsames Scan-Intervall",
           "electric_power_sensor": "Externer elektrischer Leistungssensor Entitäts-ID",
           "demo_mode": "Demo-Modus",
+          "read_only": "Nur-Lese-Modus",
           "unit_id": "Unit-ID"
         },
         "data_description": {
@@ -20,6 +21,7 @@
           "slow_scan_interval": "Abfrageintervall in Sekunden für langsame Daten",
           "electric_power_sensor": "Optionale Entitäts-ID für externen Stromsensor",
           "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren",
+          "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar",
           "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1."
         }
       },
@@ -33,6 +35,7 @@
           "slow_scan_interval": "Langsames Scan-Intervall",
           "electric_power_sensor": "Externer elektrischer Leistungssensor Entitäts-ID",
           "demo_mode": "Demo-Modus",
+          "read_only": "Nur-Lese-Modus",
           "unit_id": "Unit-ID"
         },
         "data_description": {
@@ -42,6 +45,7 @@
           "slow_scan_interval": "Abfrageintervall in Sekunden für langsame Daten",
           "electric_power_sensor": "Optionale Entitäts-ID für externen Stromsensor",
           "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren",
+          "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar",
           "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1."
         }
       },
@@ -55,6 +59,7 @@
           "slow_scan_interval": "Langsames Scan-Intervall",
           "electric_power_sensor": "Externer elektrischer Leistungssensor Entitäts-ID",
           "demo_mode": "Demo-Modus",
+          "read_only": "Nur-Lese-Modus",
           "unit_id": "Unit-ID"
         },
         "data_description": {
@@ -64,12 +69,14 @@
           "slow_scan_interval": "Abfrageintervall in Sekunden für langsame Daten",
           "electric_power_sensor": "Optionale Entitäts-ID für externen Stromsensor",
           "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren",
+          "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar",
           "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1."
         }
       }
     },
     "error": {
-      "invalid_unit_id": "Die Unit-ID muss zwischen 1 und 247 liegen."
+      "invalid_unit_id": "Die Unit-ID muss zwischen 1 und 247 liegen.",
+      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein Schreibvorgang läuft. Warte, bis dieser beendet ist, oder stoppe zuerst eine laufende Brauchwasser-Einzelaufheizung."
     },
     "abort": {
       "unsupported_temperature_unit": "Die Daikin Altherma 4 Integration setzt das metrische Einheitensystem (°C) voraus. Home Assistant ist derzeit auf {temperature_unit} eingestellt. Stelle das Einheitensystem auf metrisch um und versuche es erneut."
@@ -84,15 +91,20 @@
           "scan_interval": "Scan-Intervall",
           "slow_scan_interval": "Langsames Scan-Intervall",
           "electric_power_sensor": "Externer elektrischer Leistungssensor Entitäts-ID",
-          "demo_mode": "Demo-Modus"
+          "demo_mode": "Demo-Modus",
+          "read_only": "Nur-Lese-Modus"
         },
         "data_description": {
           "scan_interval": "Abfrageintervall in Sekunden für normale Daten",
           "slow_scan_interval": "Abfrageintervall in Sekunden für langsame Daten",
           "electric_power_sensor": "Optionale Entitäts-ID für externen Stromsensor",
-          "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren"
+          "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren",
+          "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar"
         }
       }
+    },
+    "error": {
+      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein Schreibvorgang läuft. Warte, bis dieser beendet ist, oder stoppe zuerst eine laufende Brauchwasser-Einzelaufheizung."
     }
   },
   "device": {
@@ -773,6 +785,9 @@
     "config_entry_not_loaded": {
       "message": "Konfigurationseintrag {config_entry_id} ist nicht geladen"
     },
+    "read_only_mode": {
+      "message": "Der Nur-Lese-Modus ist aktiv; Schreibzugriffe auf die Wärmepumpe sind deaktiviert."
+    },
     "invalid_operation_mode": {
       "message": "Ungültiger Betriebsmodus: {operation_mode}"
     },
@@ -947,7 +962,7 @@
     },
     "set_dhw_single_heatup": {
       "name": "Brauchwasser-Einzelaufheizung setzen",
-      "description": "Einmalige Aufheizungsanforderung für Brauchwasser starten oder stoppen, mit optionalem Sollwert.",
+      "description": "Einmalige Aufheizungsanforderung für Brauchwasser starten oder stoppen, mit optionalem Sollwert. Stoppen bricht auch eine laufende Hintergrundaufheizung ab und stellt den vorherigen Zustand wieder her.",
       "fields": {
         "config_entry_id": {
           "name": "Konfigurationseintrag",
@@ -955,7 +970,7 @@
         },
         "single_heatup": {
           "name": "Einzelaufheizung",
-          "description": "True zum Starten, False zum Stoppen."
+          "description": "True zum Starten, False zum Stoppen und Wiederherstellen des vorherigen Zustands."
         },
         "setpoint": {
           "name": "Sollwert",

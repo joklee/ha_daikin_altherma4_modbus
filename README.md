@@ -149,6 +149,7 @@ If you want to test the integration without a physical heat pump connected:
 | **Slow Scan Interval (seconds)** | Polling interval for slowly changing registers | `30` |
 | **Electric Power Sensor** | Entity ID of an external power sensor for CoP calculation | – |
 | **Demo Mode** | Use simulated mock data and skip the connection test (for testing without hardware) | `false` |
+| **Read-only Mode** | Block all write access while keeping entities visible; can be toggled at runtime | `false` |
 
 ### External Power Sensor
 
@@ -179,12 +180,36 @@ sensor.modbus_electric_power    # Modbus energy meter
 sensor.total_home_power         # Home Assistant Energy
 ```
 
+### Read-only Mode
+
+Enable **Read-only Mode** to prevent the integration from writing anything to
+the heat pump. This is useful while commissioning or when the device is
+controlled by another system.
+
+- All entities stay visible, but any change attempt is rejected with a
+  translated `read_only_mode` error before any Modbus write is sent.
+- Services that write are blocked; `refresh_connection` still works.
+- A DHW single heat-up is not started, and a deferred recovery is kept until
+  read-only mode is disabled.
+- The option can be toggled at runtime via **Configure**; it takes effect
+  immediately without a restart or reload.
+- Enabling read-only mode is refused with a translated `read_only_busy` error
+  while a write operation is still running, including a DHW single heat-up
+  that continues in the background. Wait until it finishes, or stop it first
+  with `set_dhw_single_heatup` (`single_heatup: false`), which cancels the
+  background run and restores the previous device state.
+- After disabling read-only mode, a pending DHW recovery is executed
+  automatically; a restart also retries it.
+
 ### Changing Options
 
 After installation, you can modify settings via:
 1. **Settings** → **Devices & Services**
 2. Find your Daikin Altherma 4 Modbus integration
 3. Click **Configure** to edit options
+
+**Read-only Mode** changes apply immediately. Other options take effect on the
+next reload or restart.
 
 ### Changing Connection Details
 
@@ -623,7 +648,9 @@ automation:
 
 Tip: to start or stop the request immediately without target or timeout
 handling, use the `set_dhw_single_heatup` service with `single_heatup: true`
-or `false`.
+or `false`. Setting `single_heatup: false` also cancels a running background
+heat-up and restores the pre-run state before the service returns. This is the
+documented way to stop a heat-up before enabling read-only mode.
 
 ### Room Temperature Based on Occupancy
 

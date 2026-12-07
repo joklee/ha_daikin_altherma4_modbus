@@ -60,6 +60,7 @@ async def async_get_config_entry_diagnostics(
             "host": manager.host,
             "port": manager.port,
             "demo_mode": manager.demo_mode,
+            "read_only": getattr(manager, "read_only", False),
         },
         "device_health": {
             "tcp_connected": getattr(manager, "tcp_connected", None),

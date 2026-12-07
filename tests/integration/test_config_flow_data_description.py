@@ -136,6 +136,7 @@ def _load_config_flow_module(monkeypatch):
     const_module.SLOW_SCAN_INTERVAL = 600
     const_module.NORMAL_SCAN_INTERVAL = 10
     const_module.CONF_UNIT_ID = "unit_id"
+    const_module.CONF_READ_ONLY = "read_only"
     const_module.DEFAULT_UNIT_ID = 1
     monkeypatch.setitem(sys.modules, const_name, const_module)
 

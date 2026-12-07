@@ -17,6 +17,7 @@ from custom_components.ha_daikin_altherma4_modbus.core.data_manager import (
 from custom_components.ha_daikin_altherma4_modbus.core.exceptions import (
     ModbusReadException,
     NestedModbusIOError,
+    ReadOnlyModeError,
 )
 from custom_components.ha_daikin_altherma4_modbus.modbus.io import ModbusIO
 from custom_components.ha_daikin_altherma4_modbus.modbus.transport_session import (
@@ -385,6 +386,90 @@ async def test_writes_without_result_skip_coordinator_update():
     assert await manager.write_holding_register("holding_3", 1) is None
     assert await manager.write_coil_register("coil_1", True) is None
     manager.coordinator.async_set_updated_data.assert_not_called()
+
+
+async def test_read_only_blocks_writes_before_io():
+    """Read-only mode rejects writes before any repository call."""
+    manager = _manager()
+    manager.read_only = True
+    manager._repository = _repository()
+
+    with pytest.raises(ReadOnlyModeError):
+        await manager.write_holding_register("holding_3", 1)
+    with pytest.raises(ReadOnlyModeError):
+        await manager.write_coil_register("coil_1", True)
+
+    manager._repository.write_holding_register.assert_not_awaited()
+    manager._repository.write_coil_register.assert_not_awaited()
+
+
+async def test_writes_allowed_again_after_read_only_disabled():
+    """Toggling read-only off restores write access immediately."""
+    manager = _manager()
+    manager._repository = _repository()
+    manager.read_only = True
+    with pytest.raises(ReadOnlyModeError):
+        await manager.write_holding_register("holding_3", 1)
+
+    manager.read_only = False
+    assert await manager.write_holding_register("holding_3", 1) is True
+    manager._repository.write_holding_register.assert_awaited_once_with("holding_3", 1)
+
+
+async def test_queued_write_rejects_after_read_only_flip():
+    """A write queued behind the I/O lock re-checks read-only and fails."""
+    manager = _manager()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocking_write(_name, _value):
+        started.set()
+        await release.wait()
+        return True
+
+    manager._repository = _repository(
+        write_holding_register=blocking_write,
+        read_holding_register=AsyncMock(return_value=1),
+    )
+
+    first = asyncio.create_task(manager.write_holding_register("holding_3", 1))
+    await started.wait()
+    queued = asyncio.create_task(manager.write_holding_register("holding_3", 2))
+    await asyncio.sleep(0)
+
+    manager.read_only = True
+    release.set()
+
+    assert await first is True
+    with pytest.raises(ReadOnlyModeError):
+        await queued
+
+
+async def test_wait_for_pending_writes_waits_for_active_write():
+    """The read-only barrier only finishes after the active write releases."""
+    manager = _manager()
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def blocking_write(_name, _value):
+        started.set()
+        await release.wait()
+        return True
+
+    manager._repository = _repository(
+        write_holding_register=blocking_write,
+        read_holding_register=AsyncMock(return_value=1),
+    )
+
+    write_task = asyncio.create_task(manager.write_holding_register("holding_3", 1))
+    await started.wait()
+    drain_task = asyncio.create_task(manager.wait_for_pending_writes())
+    await asyncio.sleep(0)
+    assert not drain_task.done()
+
+    release.set()
+    await write_task
+    await drain_task
 
 
 async def test_coordinator_notify_failure_is_swallowed():

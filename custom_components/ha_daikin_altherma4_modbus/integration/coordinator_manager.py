@@ -36,6 +36,7 @@ class CoordinatorManager:
         demo_mode: bool = False,
         entry=None,
         unit_id: int | None = None,
+        read_only: bool = False,
     ):
         """Initialize the coordinator manager."""
         self.hass = hass
@@ -44,6 +45,8 @@ class CoordinatorManager:
         self.demo_mode = demo_mode
         self.entry = entry
         self.unit_id = unit_id
+        self.read_only = bool(read_only)
+        self._active_write_sessions = 0
 
         # One I/O lock for the whole integration. Every regular physical
         # request (polls, writes, read-backs, reconnect, diagnostics) runs
@@ -52,11 +55,13 @@ class CoordinatorManager:
         self.io = ModbusIO()
 
         normal_data_manager = ModbusDataManager(
-            host, port, self.io, demo_mode, hass, entry, unit_id
+            host, port, self.io, demo_mode, hass, entry, unit_id, self.read_only
         )
         slow_data_manager = ModbusDataManager(
-            host, port, self.io, demo_mode, hass, entry, unit_id
+            host, port, self.io, demo_mode, hass, entry, unit_id, self.read_only
         )
+        self.normal_data_manager = normal_data_manager
+        self.slow_data_manager = slow_data_manager
 
         # Create coordinators over the manager-owned data managers.
         self.normal_coordinator = DaikinAlthermaNormalCoordinator(
@@ -78,6 +83,65 @@ class CoordinatorManager:
             "normal": self.normal_coordinator,
             "slow": self.slow_coordinator,
         }
+
+    @property
+    def active_write_sessions(self) -> int:
+        """Return the number of write services currently running."""
+        return self._active_write_sessions
+
+    def begin_write_session(self) -> None:
+        """Mark the start of a write service.
+
+        Read-only activation is refused while at least one session is
+        active, so a multi-step service is never interrupted halfway.
+        """
+        self._active_write_sessions += 1
+
+    def end_write_session(self) -> None:
+        """Mark the end of a write service."""
+        if self._active_write_sessions > 0:
+            self._active_write_sessions -= 1
+
+    def apply_read_only(self, enabled: bool) -> None:
+        """Set the read-only flags without waiting for I/O.
+
+        Config flows call this synchronously after their busy check so the
+        flags change before the flow yields control again. That closes the
+        window in which a new write service could start.
+        """
+        enabled = bool(enabled)
+        changed = self.read_only != enabled
+        self.read_only = enabled
+        for coordinator in self.coordinators.values():
+            data_manager = getattr(coordinator, "data_manager", None)
+            if data_manager is not None:
+                data_manager.read_only = enabled
+        if changed:
+            _LOGGER.info(
+                "Read-only mode %s for %s:%s",
+                "enabled" if enabled else "disabled",
+                self.host,
+                self.port,
+            )
+
+    async def set_read_only(self, enabled: bool) -> None:
+        """Apply read-only mode and drain in-flight single writes.
+
+        The flags are flipped synchronously first. When enabling, the shared
+        I/O lock is then acquired and released as a barrier: any write that
+        started before the toggle has finished, and any write still waiting
+        for the lock rejects on its check inside the lock.
+        """
+        enabled = bool(enabled)
+        self.apply_read_only(enabled)
+        if enabled:
+            # Let the data managers drain the shared I/O lock. They own the
+            # transport primitive; the manager only owns and injects the IO.
+            for coordinator in self.coordinators.values():
+                data_manager = getattr(coordinator, "data_manager", None)
+                drain = getattr(data_manager, "wait_for_pending_writes", None)
+                if callable(drain):
+                    await drain()
 
     async def async_setup(self):
         """Set up all coordinators using the normal DataUpdateCoordinator lifecycle."""

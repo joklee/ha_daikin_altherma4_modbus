@@ -5,6 +5,7 @@ import logging
 import time
 import weakref
 from datetime import timedelta
+from functools import wraps
 
 try:
     import voluptuous as vol
@@ -49,6 +50,7 @@ from ..core.const import (
     SERVICE_SET_SMART_GRID_MODE,
     SERVICE_START_DHW_SINGLE_HEATUP,
 )
+from ..core.exceptions import ReadOnlyModeError
 from ..core.register_constants import HOLDING_REGISTERS
 from .repair import (
     async_create_dhw_heatup_restore_issue,
@@ -322,6 +324,11 @@ if HAS_HA:
             return await write_call()
         except (HomeAssistantError, ServiceValidationError):
             raise
+        except ReadOnlyModeError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="read_only_mode",
+            ) from err
         except Exception as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -334,8 +341,8 @@ if HAS_HA:
                 },
             ) from err
 
-    def _get_entry_and_validate(hass, config_entry_id):
-        """Get config entry and validate it's loaded."""
+    def _get_entry_and_validate(hass, config_entry_id, require_writable=True):
+        """Get config entry and validate it's loaded and writable."""
         entry = hass.config_entries.async_get_entry(config_entry_id)
         if entry is None:
             raise ServiceValidationError(
@@ -349,7 +356,50 @@ if HAS_HA:
                 translation_key="config_entry_not_loaded",
                 translation_placeholders={"config_entry_id": config_entry_id},
             )
+        if require_writable:
+            manager = getattr(getattr(entry, "runtime_data", None), "manager", None)
+            if getattr(manager, "read_only", False) is True:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="read_only_mode",
+                )
         return entry
+
+    def _track_write_session(handler):
+        """Run a write service while marking it active for read-only.
+
+        The options flow refuses to enable read-only while a write service
+        is still running. The counter is released in ``finally`` so an
+        exception or cancellation cannot leave it stuck.
+        """
+
+        @wraps(handler)
+        async def wrapped(call):
+            entry = _get_entry_and_validate(call.hass, call.data[ATTR_CONFIG_ENTRY_ID])
+            manager = getattr(getattr(entry, "runtime_data", None), "manager", None)
+            begin = getattr(manager, "begin_write_session", None)
+            if not callable(begin):
+                return await handler(call)
+
+            begin()
+            try:
+                return await handler(call)
+            finally:
+                end = getattr(manager, "end_write_session", None)
+                if callable(end):
+                    end()
+
+        return wrapped
+
+    def _register_write_service(hass, service, handler, schema):
+        """Register a service that changes device state (not read-only)."""
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            service,
+            _track_write_session(handler),
+            schema=schema,
+        )
 
     # ------------------------------------------------------------------
     # DHW single heat-up helpers: freshness, direct reads, persistence
@@ -476,6 +526,14 @@ if HAS_HA:
         """
         config_entry_id = entry.entry_id
         failures: list[str] = []
+
+        manager = getattr(getattr(entry, "runtime_data", None), "manager", None)
+        if getattr(manager, "read_only", False) is True:
+            _LOGGER.info(
+                "Read-only mode enabled; skipping DHW state restore for entry %s",
+                config_entry_id,
+            )
+            return ["read-only mode active; device state not restored"]
 
         try:
             await writer.write_holding_register("holding_15", 0)
@@ -760,6 +818,11 @@ if HAS_HA:
                     await _async_clear_dhw_state(hass, config_entry_id)
                 raise
 
+            if not single_heatup:
+                # Stopping the request must also stop the background monitor
+                # and let it restore the pre-run device state before returning.
+                await _cancel_single_heatup_locked(config_entry_id)
+
             if setpoint is not None:
                 _LOGGER.debug(
                     "Set DHW single heat-up to %s with setpoint %s°C for entry %s",
@@ -917,7 +980,7 @@ if HAS_HA:
         hass = call.hass
         config_entry_id = call.data[ATTR_CONFIG_ENTRY_ID]
 
-        entry = _get_entry_and_validate(hass, config_entry_id)
+        entry = _get_entry_and_validate(hass, config_entry_id, require_writable=False)
         runtime_data = entry.runtime_data
         manager = runtime_data.manager
 
@@ -990,6 +1053,7 @@ if HAS_HA:
         hysteresis,
         restore_dhw_off,
         dhw_coil_name,
+        previous_setpoint,
     ) -> None:
         """Background run: heat DHW once until target, timeout or cancel.
 
@@ -1039,8 +1103,11 @@ if HAS_HA:
                 hass,
                 entry,
                 writer,
-                previous_setpoint=None,
-                restore_setpoint=False,
+                previous_setpoint=previous_setpoint,
+                # A cancelled run rolls back the setpoint it overwrote. A
+                # completed run intentionally leaves the target setpoint.
+                restore_setpoint=outcome == "cancelled"
+                and previous_setpoint is not None,
                 restore_dhw_off=restore_dhw_off,
                 dhw_coil_name=dhw_coil_name,
             )
@@ -1050,6 +1117,10 @@ if HAS_HA:
                 state = await _async_load_dhw_state(hass, config_entry_id)
                 if state is not None:
                     state["restore_failed"] = True
+                    if outcome == "cancelled":
+                        # A cancelled run must not resume when read-only is
+                        # disabled later; restore the pre-run state instead.
+                        state["phase"] = "restore_pending"
                     try:
                         await _async_save_dhw_state(hass, config_entry_id, state)
                     except Exception as err:
@@ -1091,6 +1162,60 @@ if HAS_HA:
                     target,
                     current,
                 )
+
+    def _create_dhw_heatup_task(
+        hass,
+        entry,
+        manager,
+        writer,
+        target,
+        timeout_s,
+        hysteresis,
+        restore_dhw_off,
+        dhw_coil_name,
+        previous_setpoint,
+    ):
+        """Create the background run and hold a write session for its lifetime.
+
+        The session is acquired before the task exists so read-only activation
+        cannot slip in between. A done callback releases it exactly once, even
+        when the task is cancelled before its coroutine starts.
+        """
+        config_entry_id = entry.entry_id
+        begin = getattr(manager, "begin_write_session", None)
+        end = getattr(manager, "end_write_session", None)
+        tracked = callable(begin) and callable(end)
+        if tracked:
+            begin()
+        try:
+            task = hass.async_create_task(
+                _run_dhw_single_heatup(
+                    hass,
+                    entry,
+                    manager,
+                    writer,
+                    target,
+                    timeout_s,
+                    hysteresis,
+                    restore_dhw_off,
+                    dhw_coil_name,
+                    previous_setpoint,
+                ),
+                name=f"{DOMAIN}_dhw_single_heatup_{config_entry_id}",
+            )
+        except BaseException:
+            if tracked:
+                end()
+            raise
+        if tracked:
+            task.add_done_callback(lambda _task: end())
+        _SINGLE_HEATUP_TASKS[config_entry_id] = task
+        if task.done():
+            # Eager task already finalized before registration (stop written,
+            # event fired); drop the stale handle. The done callback still
+            # releases the write session.
+            _SINGLE_HEATUP_TASKS.pop(config_entry_id, None)
+        return task
 
     async def async_start_dhw_single_heatup(call) -> None:
         """Heat DHW once to a target temperature with timeout (issue #21).
@@ -1228,25 +1353,18 @@ if HAS_HA:
                     err,
                 )
 
-            task = hass.async_create_task(
-                _run_dhw_single_heatup(
-                    hass,
-                    entry,
-                    manager,
-                    writer,
-                    target,
-                    timeout_s,
-                    hysteresis,
-                    restore_dhw_off,
-                    dhw_coil_name,
-                ),
-                name=f"{DOMAIN}_dhw_single_heatup_{config_entry_id}",
+            _create_dhw_heatup_task(
+                hass,
+                entry,
+                manager,
+                writer,
+                target,
+                timeout_s,
+                hysteresis,
+                restore_dhw_off,
+                dhw_coil_name,
+                previous_setpoint,
             )
-            _SINGLE_HEATUP_TASKS[config_entry_id] = task
-            if task.done():
-                # Eager task already finalized before registration (stop
-                # written, event fired); drop the stale handle.
-                _SINGLE_HEATUP_TASKS.pop(config_entry_id, None)
         _LOGGER.debug(
             "Started DHW single heat-up to %s°C for entry %s (timeout %ss)",
             target,
@@ -1254,23 +1372,27 @@ if HAS_HA:
             timeout_s,
         )
 
+    async def _cancel_single_heatup_locked(config_entry_id: str) -> None:
+        """Cancel and await a running DHW task; the caller holds the lock."""
+        task = _SINGLE_HEATUP_TASKS.pop(config_entry_id, None)
+        if task is None or task.done():
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        except Exception as err:
+            _LOGGER.debug(
+                "DHW single heat-up task for entry %s ended with: %s",
+                config_entry_id,
+                err,
+            )
+
     async def async_cancel_single_heatup(config_entry_id: str) -> None:
         """Cancel a running DHW single heat-up, if any (used on unload)."""
         async with _single_heatup_lock(config_entry_id):
-            task = _SINGLE_HEATUP_TASKS.pop(config_entry_id, None)
-            if task is None or task.done():
-                return
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-            except Exception as err:
-                _LOGGER.debug(
-                    "DHW single heat-up task for entry %s ended with: %s",
-                    config_entry_id,
-                    err,
-                )
+            await _cancel_single_heatup_locked(config_entry_id)
 
     async def async_recover_dhw_single_heatup(hass, entry) -> None:
         """Recover an interrupted DHW single heat-up after a restart.
@@ -1291,6 +1413,16 @@ if HAS_HA:
             return
         manager = runtime_data.manager
         writer = runtime_data.coordinator.data_manager
+
+        if getattr(manager, "read_only", False) is True:
+            # Keep the persisted state so the restore can run once read-only
+            # mode is disabled; recovery must never write in read-only mode.
+            _LOGGER.info(
+                "Read-only mode enabled; deferring DHW single heat-up recovery "
+                "for entry %s",
+                config_entry_id,
+            )
+            return
 
         async with _single_heatup_lock(config_entry_id):
             running = _SINGLE_HEATUP_TASKS.get(config_entry_id)
@@ -1392,23 +1524,18 @@ if HAS_HA:
                     target,
                     remaining,
                 )
-                task = hass.async_create_task(
-                    _run_dhw_single_heatup(
-                        hass,
-                        entry,
-                        manager,
-                        writer,
-                        target,
-                        remaining,
-                        hysteresis,
-                        restore_dhw_off,
-                        dhw_coil_name,
-                    ),
-                    name=f"{DOMAIN}_dhw_single_heatup_{config_entry_id}",
+                _create_dhw_heatup_task(
+                    hass,
+                    entry,
+                    manager,
+                    writer,
+                    target,
+                    remaining,
+                    hysteresis,
+                    restore_dhw_off,
+                    dhw_coil_name,
+                    previous_setpoint,
                 )
-                _SINGLE_HEATUP_TASKS[config_entry_id] = task
-                if task.done():
-                    _SINGLE_HEATUP_TASKS.pop(config_entry_id, None)
                 return
 
             _LOGGER.info(
@@ -1509,110 +1636,95 @@ def register_services(hass) -> None:
     """Register integration services."""
     if not HAS_HA:
         return
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_OPERATION_MODE,
         async_set_operation_mode,
-        schema=SERVICE_SET_OPERATION_MODE_SCHEMA,
+        SERVICE_SET_OPERATION_MODE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_DHW_STATE,
         async_set_dhw_state,
-        schema=SERVICE_SET_DHW_STATE_SCHEMA,
+        SERVICE_SET_DHW_STATE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_MAIN_ZONE_STATE,
         async_set_main_zone_state,
-        schema=SERVICE_SET_MAIN_ZONE_STATE_SCHEMA,
+        SERVICE_SET_MAIN_ZONE_STATE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_ADDITIONAL_ZONE_STATE,
         async_set_additional_zone_state,
-        schema=SERVICE_SET_ADDITIONAL_ZONE_STATE_SCHEMA,
+        SERVICE_SET_ADDITIONAL_ZONE_STATE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_SMART_GRID_MODE,
         async_set_smart_grid_mode,
-        schema=SERVICE_SET_SMART_GRID_MODE_SCHEMA,
+        SERVICE_SET_SMART_GRID_MODE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_QUIET_MODE,
         async_set_quiet_mode,
-        schema=SERVICE_SET_QUIET_MODE_SCHEMA,
+        SERVICE_SET_QUIET_MODE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_DHW_BOOSTER_MODE,
         async_set_dhw_booster_mode,
-        schema=SERVICE_SET_DHW_BOOSTER_MODE_SCHEMA,
+        SERVICE_SET_DHW_BOOSTER_MODE_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_DHW_SINGLE_HEATUP,
         async_set_dhw_single_heatup,
-        schema=SERVICE_SET_DHW_SINGLE_HEATUP_SCHEMA,
+        SERVICE_SET_DHW_SINGLE_HEATUP_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_START_DHW_SINGLE_HEATUP,
         async_start_dhw_single_heatup,
-        schema=SERVICE_START_DHW_SINGLE_HEATUP_SCHEMA,
+        SERVICE_START_DHW_SINGLE_HEATUP_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_POWER_LIMIT,
         async_set_power_limit,
-        schema=SERVICE_SET_POWER_LIMIT_SCHEMA,
+        SERVICE_SET_POWER_LIMIT_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_HEATING_OFFSET,
         async_set_heating_offset,
-        schema=SERVICE_SET_HEATING_OFFSET_SCHEMA,
+        SERVICE_SET_HEATING_OFFSET_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_COOLING_OFFSET,
         async_set_cooling_offset,
-        schema=SERVICE_SET_COOLING_OFFSET_SCHEMA,
+        SERVICE_SET_COOLING_OFFSET_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_ROOM_HEATING_SETPOINT,
         async_set_room_heating_setpoint,
-        schema=SERVICE_SET_ROOM_HEATING_SETPOINT_SCHEMA,
+        SERVICE_SET_ROOM_HEATING_SETPOINT_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_ROOM_COOLING_SETPOINT,
         async_set_room_cooling_setpoint,
-        schema=SERVICE_SET_ROOM_COOLING_SETPOINT_SCHEMA,
+        SERVICE_SET_ROOM_COOLING_SETPOINT_SCHEMA,
     )
-    async_register_admin_service(
+    _register_write_service(
         hass,
-        DOMAIN,
         SERVICE_SET_ADDITIONAL_ZONE_SETPOINT,
         async_set_additional_zone_setpoint,
-        schema=SERVICE_SET_ADDITIONAL_ZONE_SETPOINT_SCHEMA,
+        SERVICE_SET_ADDITIONAL_ZONE_SETPOINT_SCHEMA,
     )
     async_register_admin_service(
         hass,

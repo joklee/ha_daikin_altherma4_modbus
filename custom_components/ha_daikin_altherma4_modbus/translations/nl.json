@@ -11,6 +11,7 @@
           "slow_scan_interval": "Langzame Scan Interval",
           "electric_power_sensor": "Externe stroomverbruik sensor Entity ID",
           "demo_mode": "Demo Mode",
+          "read_only": "Alleen-lezen modus",
           "unit_id": "Unit-ID"
         },
         "data_description": {
@@ -20,6 +21,7 @@
           "slow_scan_interval": "Scan interval in seconde voor langzame data",
           "electric_power_sensor": "Optionele Entity ID voor externe stroomverbruik sensor",
           "demo_mode": "Demo mode inschakelen zonder connectie",
+          "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar",
           "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1."
         }
       },
@@ -33,6 +35,7 @@
           "slow_scan_interval": "Langzame Scan Interval",
           "electric_power_sensor": "Externe stroomverbruik sensor Entity ID",
           "demo_mode": "Demo Mode",
+          "read_only": "Alleen-lezen modus",
           "unit_id": "Unit-ID"
         },
         "data_description": {
@@ -42,6 +45,7 @@
           "slow_scan_interval": "Scan interval in seconde voor langzame data",
           "electric_power_sensor": "Optionele Entity ID voor externe stroomverbruik sensor",
           "demo_mode": "Demo mode inschakelen zonder connectie",
+          "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar",
           "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1."
         }
       },
@@ -55,6 +59,7 @@
           "slow_scan_interval": "Langzame Scan Interval",
           "electric_power_sensor": "Externe stroomverbruik sensor Entity ID",
           "demo_mode": "Demo Mode",
+          "read_only": "Alleen-lezen modus",
           "unit_id": "Unit-ID"
         },
         "data_description": {
@@ -64,12 +69,14 @@
           "slow_scan_interval": "Scan interval in seconde voor langzame data",
           "electric_power_sensor": "Optionele Entity ID voor externe stroomverbruik sensor",
           "demo_mode": "Demo mode inschakelen zonder connectie",
+          "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar",
           "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1."
         }
       }
     },
     "error": {
-      "invalid_unit_id": "Unit-ID moet tussen 1 en 247 liggen."
+      "invalid_unit_id": "Unit-ID moet tussen 1 en 247 liggen.",
+      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijfbewerking actief is. Wacht tot deze is afgerond of stop eerst een lopende SWW eenmalige verwarming."
     },
     "abort": {
       "unsupported_temperature_unit": "De Daikin Altherma 4-integratie vereist het metrische eenheidssysteem (°C). Home Assistant is momenteel ingesteld op {temperature_unit}. Wijzig het eenheidssysteem naar metrisch en probeer het opnieuw."
@@ -84,15 +91,20 @@
           "scan_interval": "Scan Interval",
           "slow_scan_interval": "Langzame Scan Interval",
           "electric_power_sensor": "Externe Stroomverbruik Sensor Entity ID",
-          "demo_mode": "Demo Mode"
+          "demo_mode": "Demo Mode",
+          "read_only": "Alleen-lezen modus"
         },
         "data_description": {
           "scan_interval": "Scan interval in seconde voor normale data",
           "slow_scan_interval": "Scan interval in seconde voor langzame data",
           "electric_power_sensor": "Optionele Entity ID voor externe stroomverbruik sensor",
-          "demo_mode": "Demo mode inschakelen zonder connectie"
+          "demo_mode": "Demo mode inschakelen zonder connectie",
+          "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar"
         }
       }
+    },
+    "error": {
+      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijfbewerking actief is. Wacht tot deze is afgerond of stop eerst een lopende SWW eenmalige verwarming."
     }
   },
   "device": {
@@ -789,6 +801,9 @@
     "config_entry_not_loaded": {
       "message": "Configuratie-item {config_entry_id} is niet geladen"
     },
+    "read_only_mode": {
+      "message": "De alleen-lezen modus is actief; schrijftoegang tot de warmtepomp is uitgeschakeld."
+    },
     "invalid_operation_mode": {
       "message": "Ongeldige bedrijfsmodus: {operation_mode}"
     },
@@ -956,7 +971,7 @@
     },
     "set_dhw_single_heatup": {
       "name": "SWW eenmalig verwarmen instellen",
-      "description": "Eenmalig opwarmverzoek voor SWW starten of stoppen, met optioneel instelpunt.",
+      "description": "Eenmalig opwarmverzoek voor SWW starten of stoppen, met optioneel instelpunt. Stoppen annuleert ook een lopende achtergrondopwarming en herstelt de vorige status.",
       "fields": {
         "config_entry_id": {
           "name": "Configuratie-item",
@@ -964,7 +979,7 @@
         },
         "single_heatup": {
           "name": "Eenmalig verwarmen",
-          "description": "True om te starten, False om te stoppen."
+          "description": "True om te starten, False om te stoppen en de vorige status te herstellen."
         },
         "setpoint": {
           "name": "Instelpunt",

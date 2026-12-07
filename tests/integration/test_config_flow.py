@@ -52,7 +52,28 @@ async def test_config_flow_success(hass, enable_custom_integrations):
         "slow_scan_interval": 300,
         "electric_power_sensor": "sensor.power",
         "demo_mode": True,
+        "read_only": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_config_flow_read_only_option(hass, enable_custom_integrations):
+    """The user flow stores the read-only option."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_USER},
+        data={
+            CONF_HOST: "192.168.1.100",
+            CONF_PORT: 502,
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": True,
+            "read_only": True,
+        },
+    )
+
+    assert result["type"] == "create_entry"
+    assert result["options"]["read_only"] is True
 
 
 @pytest.mark.asyncio
@@ -189,6 +210,128 @@ async def test_options_flow(hass, enable_custom_integrations):
     assert options_data["slow_scan_interval"] == 400
     assert options_data["demo_mode"] is True
     assert options_data["electric_power_sensor"] == "new_sensor"
+    assert options_data["read_only"] is False
+
+
+@pytest.mark.asyncio
+async def test_options_flow_read_only_toggle(hass, enable_custom_integrations):
+    """The options flow can toggle read-only mode."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            "read_only": False,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "form"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            "read_only": True,
+        },
+    )
+
+    assert result["type"] == "create_entry"
+    assert result["data"]["read_only"] is True
+
+
+class _FakeReadOnlyManager:
+    """Minimal manager double for read-only flow checks."""
+
+    def __init__(self, read_only=False, sessions=0):
+        self.read_only = read_only
+        self.active_write_sessions = sessions
+
+    def apply_read_only(self, enabled):
+        self.read_only = bool(enabled)
+
+
+@pytest.mark.asyncio
+async def test_options_flow_read_only_busy_while_service_runs(
+    hass, enable_custom_integrations
+):
+    """Enabling read-only is refused while a write service is running."""
+    from types import SimpleNamespace
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            "read_only": False,
+        },
+    )
+    entry.add_to_hass(hass)
+    manager = _FakeReadOnlyManager(read_only=False, sessions=1)
+    entry.runtime_data = SimpleNamespace(manager=manager)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            "read_only": True,
+        },
+    )
+
+    assert result["type"] == "form"
+    assert result["errors"] == {"read_only": "read_only_busy"}
+    assert entry.options["read_only"] is False
+    assert manager.read_only is False
+
+
+@pytest.mark.asyncio
+async def test_options_flow_read_only_applies_when_idle(
+    hass, enable_custom_integrations
+):
+    """Read-only flips live before the options entry is returned."""
+    from types import SimpleNamespace
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            "read_only": False,
+        },
+    )
+    entry.add_to_hass(hass)
+    manager = _FakeReadOnlyManager(read_only=False, sessions=0)
+    entry.runtime_data = SimpleNamespace(manager=manager)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            "read_only": True,
+        },
+    )
+
+    assert result["type"] == "create_entry"
+    assert result["data"]["read_only"] is True
+    assert manager.read_only is True
 
 
 @pytest.mark.asyncio
@@ -976,6 +1119,7 @@ async def test_config_flow_reauth_empty_electric_power_sensor_not_written(
         "scan_interval": 20,
         "slow_scan_interval": 400,
         "demo_mode": True,
+        "read_only": False,
     }
     reload_mock.assert_called_once_with(entry.entry_id)
 
@@ -1214,6 +1358,7 @@ async def test_config_flow_reconfigure_success(hass, enable_custom_integrations)
         "scan_interval": 20,
         "slow_scan_interval": 400,
         "demo_mode": True,
+        "read_only": False,
     }
     assert entry.unique_id == "192.168.1.200:502:1"
     reload_mock.assert_called_once_with(entry.entry_id)
@@ -1265,6 +1410,129 @@ async def test_config_flow_reconfigure_preserves_unknown_options(
     assert entry.options["scan_interval"] == 20
     assert entry.options["slow_scan_interval"] == 400
     assert entry.options["demo_mode"] is True
+
+
+@pytest.mark.asyncio
+async def test_config_flow_reauth_read_only_busy(hass, enable_custom_integrations):
+    """Reauth refuses to enable read-only while a write service runs."""
+    from types import SimpleNamespace
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15, "read_only": False},
+    )
+    entry.add_to_hass(hass)
+    entry.runtime_data = SimpleNamespace(
+        manager=_FakeReadOnlyManager(read_only=False, sessions=1)
+    )
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_REAUTH,
+            "entry_id": entry.entry_id,
+        },
+        data={
+            CONF_HOST: "192.168.1.200",
+            CONF_PORT: 502,
+            "scan_interval": 20,
+            "slow_scan_interval": 400,
+            "demo_mode": True,
+            "read_only": True,
+        },
+    )
+
+    assert result["type"] == "form"
+    assert result["step_id"] == "reauth"
+    assert result["errors"] == {"read_only": "read_only_busy"}
+    assert entry.data[CONF_HOST] == "192.168.1.100"
+
+
+@pytest.mark.asyncio
+async def test_config_flow_reconfigure_read_only_busy(hass, enable_custom_integrations):
+    """Reconfigure refuses to enable read-only while a write service runs."""
+    from types import SimpleNamespace
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15, "read_only": False},
+    )
+    entry.add_to_hass(hass)
+    entry.runtime_data = SimpleNamespace(
+        manager=_FakeReadOnlyManager(read_only=False, sessions=1)
+    )
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": entry.entry_id,
+        },
+        data={
+            CONF_HOST: "192.168.1.200",
+            CONF_PORT: 502,
+            "scan_interval": 20,
+            "slow_scan_interval": 400,
+            "demo_mode": True,
+            "read_only": True,
+        },
+    )
+
+    assert result["type"] == "form"
+    assert result["step_id"] == "reconfigure"
+    assert result["errors"] == {"read_only": "read_only_busy"}
+    assert entry.data[CONF_HOST] == "192.168.1.100"
+
+
+@pytest.mark.asyncio
+async def test_config_flow_reconfigure_rechecks_busy_after_connection_test(
+    hass, enable_custom_integrations
+):
+    """A service starting during the connection test still blocks read-only."""
+    from types import SimpleNamespace
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15, "read_only": False},
+    )
+    entry.add_to_hass(hass)
+    manager = _FakeReadOnlyManager(read_only=False, sessions=0)
+    entry.runtime_data = SimpleNamespace(manager=manager)
+
+    async def connection_test(*_args, **_kwargs):
+        manager.active_write_sessions = 1
+        return True, None
+
+    with mock.patch.object(
+        config_flow_module, "_test_connection", side_effect=connection_test
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={
+                "source": config_entries.SOURCE_RECONFIGURE,
+                "entry_id": entry.entry_id,
+            },
+            data={
+                CONF_HOST: "192.168.1.200",
+                CONF_PORT: 502,
+                "scan_interval": 20,
+                "slow_scan_interval": 400,
+                "demo_mode": False,
+                "read_only": True,
+            },
+        )
+
+    assert result["type"] == "form"
+    assert result["step_id"] == "reconfigure"
+    assert result["errors"] == {"read_only": "read_only_busy"}
+    assert manager.read_only is False
+    assert entry.data[CONF_HOST] == "192.168.1.100"
 
 
 @pytest.mark.asyncio

@@ -10,7 +10,7 @@ from ..modbus.io import ModbusIO
 from ..modbus.register_repository import ModbusRegisterRepository
 from ..modbus.transport_session import ModbusTransportSession
 from .data_types import StateData
-from .exceptions import ModbusReadException
+from .exceptions import ModbusReadException, ReadOnlyModeError
 from .mapping_transform import ModbusMappingTransform
 from .register_constants import (
     COIL_REGISTERS,
@@ -55,6 +55,7 @@ class ModbusDataManager:
     hass: Any | None = None
     entry: Any | None = None
     unit_id: int | None = None
+    read_only: bool = False
 
     _session: ModbusTransportSession = field(init=False)
     _repository: ModbusRegisterRepository = field(init=False)
@@ -475,6 +476,17 @@ class ModbusDataManager:
             lambda: self._repository.read_coil_register(register_name),
         )
 
+    async def wait_for_pending_writes(self) -> None:
+        """Wait until every write that already holds the I/O lock finishes.
+
+        Used as a barrier when read-only mode is enabled: the flag is
+        flipped first, then this drains the in-flight write. Writes that
+        are still queued acquire the lock afterwards and fail their
+        read-only check inside it.
+        """
+        async with self.io.atomic("wait for pending writes"):
+            pass
+
     async def write_holding_register(self, register_name: str | int, value: int) -> Any:
         """Write to a holding register and cache the device read-back.
 
@@ -484,6 +496,12 @@ class ModbusDataManager:
         """
         register_name = _canonical_register_name(register_name, "holding")
         async with self.io.atomic(f"write {register_name}"):
+            # Check inside the lock so a toggle cannot slip between the
+            # decision and the actual Modbus write.
+            if self.read_only:
+                raise ReadOnlyModeError(
+                    f"Write to {register_name} rejected: read-only mode is enabled"
+                )
             result = await self._repository.write_holding_register(register_name, value)
             if result is not None:
                 actual = await self._read_back_register(
@@ -500,6 +518,12 @@ class ModbusDataManager:
         """
         register_name = _canonical_register_name(register_name, "coil")
         async with self.io.atomic(f"write {register_name}"):
+            # Check inside the lock so a toggle cannot slip between the
+            # decision and the actual Modbus write.
+            if self.read_only:
+                raise ReadOnlyModeError(
+                    f"Write to {register_name} rejected: read-only mode is enabled"
+                )
             result = await self._repository.write_coil_register(register_name, value)
             if result is not None:
                 actual = await self._read_back_register(

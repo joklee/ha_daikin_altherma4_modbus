@@ -48,6 +48,17 @@ async def test_diagnostics_has_expected_structure():
 
 
 @pytest.mark.asyncio
+async def test_diagnostics_reports_read_only():
+    """Diagnostics exposes the live read-only flag."""
+    entry = _make_entry()
+    entry.runtime_data.manager.read_only = True
+
+    result = await async_get_config_entry_diagnostics(SimpleNamespace(), entry)
+
+    assert result["connection"]["read_only"] is True
+
+
+@pytest.mark.asyncio
 async def test_diagnostics_coordinator_status():
     """Test coordinator status info."""
     result = await async_get_config_entry_diagnostics(SimpleNamespace(), _make_entry())
