@@ -82,12 +82,18 @@ def _load_climate_module(monkeypatch):
         f"{package_name}.entities.number": ("DaikinNumber",),
         f"{package_name}.entities.select": ("DaikinSelect",),
         f"{package_name}.entities.sensor": (
+            "BshThermalHeatOutput",
+            "BuhThermalHeatOutput",
             "CalculatedCoPSensor",
+            "CompressorCoPSensor",
             "DaikinInputSensor",
             "DeltaTSensor",
+            "ElectricalPowerSensor",
             "ExternalElectricPowerSensor",
             "LastTriggeredSensor",
+            "SystemCoPSensor",
             "ThermalHeatOutput",
+            "TotalThermalHeatOutput",
         ),
         f"{package_name}.entities.switch": (
             "DaikinCoilSwitch",
