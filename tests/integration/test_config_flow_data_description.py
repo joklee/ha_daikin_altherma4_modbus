@@ -138,6 +138,21 @@ def _load_config_flow_module(monkeypatch):
     const_module.CONF_UNIT_ID = "unit_id"
     const_module.CONF_READ_ONLY = "read_only"
     const_module.DEFAULT_UNIT_ID = 1
+    const_module.BUH_STAGE_POWER_KEYS = tuple(
+        f"buh_stage_power_{index}" for index in range(1, 7)
+    )
+    const_module.CONF_BSH_POWER = "bsh_power"
+    const_module.CONF_BSH_POWER_SENSOR = "bsh_power_sensor"
+    const_module.CONF_BUH_POWER_SENSOR = "buh_power_sensor"
+    const_module.CONF_DELTA_T_OFFSET = "delta_t_offset"
+    const_module.CONF_ELECTRIC_POWER_SENSOR_SCOPE = "electric_power_sensor_scope"
+    const_module.CONF_INPUT_51_SCOPE = "input_51_scope"
+    const_module.DEFAULT_BSH_POWER = 0.0
+    const_module.DEFAULT_BUH_STAGE_POWER = 0.0
+    const_module.DEFAULT_DELTA_T_OFFSET = 0.0
+    const_module.DEFAULT_ELECTRIC_POWER_SENSOR_SCOPE = "total"
+    const_module.DEFAULT_INPUT_51_SCOPE = "total"
+    const_module.ELECTRIC_POWER_SCOPES = ("compressor", "total")
     monkeypatch.setitem(sys.modules, const_name, const_module)
 
     # Mock init module with NORMAL_SCAN_INTERVAL

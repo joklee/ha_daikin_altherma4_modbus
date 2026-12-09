@@ -12,7 +12,19 @@
           "electric_power_sensor": "Externe stroomverbruik sensor Entity ID",
           "demo_mode": "Demo Mode",
           "read_only": "Alleen-lezen modus",
-          "unit_id": "Unit-ID"
+          "unit_id": "Unit-ID",
+          "delta_t_offset": "Delta-T-offset",
+          "input_51_scope": "input_51-bereik",
+          "electric_power_sensor_scope": "Bereik externe vermogenssensor",
+          "buh_power_sensor": "BUH-vermogenssensor Entity ID",
+          "bsh_power_sensor": "BSH-vermogenssensor Entity ID",
+          "bsh_power": "BSH ingesteld vermogen (kW)",
+          "buh_stage_power_1": "BUH trap 1 vermogen (kW)",
+          "buh_stage_power_2": "BUH trap 2 vermogen (kW)",
+          "buh_stage_power_3": "BUH trap 3 vermogen (kW)",
+          "buh_stage_power_4": "BUH trap 4 vermogen (kW)",
+          "buh_stage_power_5": "BUH trap 5 vermogen (kW)",
+          "buh_stage_power_6": "BUH trap 6 vermogen (kW)"
         },
         "data_description": {
           "host": "IP address of hostname van de Daikin Altherma warmtepomp",
@@ -22,7 +34,19 @@
           "electric_power_sensor": "Optionele Entity ID voor externe stroomverbruik sensor",
           "demo_mode": "Demo mode inschakelen zonder connectie",
           "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar",
-          "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1."
+          "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1.",
+          "delta_t_offset": "Constante offset in K die van Delta-T wordt afgetrokken (sensorkalibratie).",
+          "input_51_scope": "total als input_51 de backupverwarmer al bevat, compressor als deze alleen de warmtepomp meet.",
+          "electric_power_sensor_scope": "total als de externe meter het hele systeem inclusief BUH meet, compressor als deze alleen de compressor meet.",
+          "buh_power_sensor": "Optioneel gemeten elektrisch BUH-vermogen (W of kW). Heeft voorrang op de trapvermogens.",
+          "bsh_power_sensor": "Optioneel gemeten elektrisch BSH-vermogen (W of kW). Heeft voorrang op het ingestelde vermogen.",
+          "bsh_power": "Nominaal elektrisch BSH-vermogen in kW, gebruikt wanneer de booster loopt en er geen vermogenssensor is ingesteld.",
+          "buh_stage_power_1": "Nominaal elektrisch vermogen van backupverwarmerrelais K800 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_2": "Nominaal elektrisch vermogen van backupverwarmerrelais K801 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_3": "Nominaal elektrisch vermogen van backupverwarmerrelais K802 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_4": "Nominaal elektrisch vermogen van backupverwarmerrelais K803 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_5": "Nominaal elektrisch vermogen van backupverwarmerrelais K804 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_6": "Nominaal elektrisch vermogen van backupverwarmerrelais K805 in kW. Alleen als schatting gebruikt."
         }
       },
       "reauth": {
@@ -36,7 +60,19 @@
           "electric_power_sensor": "Externe stroomverbruik sensor Entity ID",
           "demo_mode": "Demo Mode",
           "read_only": "Alleen-lezen modus",
-          "unit_id": "Unit-ID"
+          "unit_id": "Unit-ID",
+          "delta_t_offset": "Delta-T-offset",
+          "input_51_scope": "input_51-bereik",
+          "electric_power_sensor_scope": "Bereik externe vermogenssensor",
+          "buh_power_sensor": "BUH-vermogenssensor Entity ID",
+          "bsh_power_sensor": "BSH-vermogenssensor Entity ID",
+          "bsh_power": "BSH ingesteld vermogen (kW)",
+          "buh_stage_power_1": "BUH trap 1 vermogen (kW)",
+          "buh_stage_power_2": "BUH trap 2 vermogen (kW)",
+          "buh_stage_power_3": "BUH trap 3 vermogen (kW)",
+          "buh_stage_power_4": "BUH trap 4 vermogen (kW)",
+          "buh_stage_power_5": "BUH trap 5 vermogen (kW)",
+          "buh_stage_power_6": "BUH trap 6 vermogen (kW)"
         },
         "data_description": {
           "host": "IP address of hostname van de Daikin Altherma warmtepomp",
@@ -46,7 +82,19 @@
           "electric_power_sensor": "Optionele Entity ID voor externe stroomverbruik sensor",
           "demo_mode": "Demo mode inschakelen zonder connectie",
           "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar",
-          "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1."
+          "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1.",
+          "delta_t_offset": "Constante offset in K die van Delta-T wordt afgetrokken (sensorkalibratie).",
+          "input_51_scope": "total als input_51 de backupverwarmer al bevat, compressor als deze alleen de warmtepomp meet.",
+          "electric_power_sensor_scope": "total als de externe meter het hele systeem inclusief BUH meet, compressor als deze alleen de compressor meet.",
+          "buh_power_sensor": "Optioneel gemeten elektrisch BUH-vermogen (W of kW). Heeft voorrang op de trapvermogens.",
+          "bsh_power_sensor": "Optioneel gemeten elektrisch BSH-vermogen (W of kW). Heeft voorrang op het ingestelde vermogen.",
+          "bsh_power": "Nominaal elektrisch BSH-vermogen in kW, gebruikt wanneer de booster loopt en er geen vermogenssensor is ingesteld.",
+          "buh_stage_power_1": "Nominaal elektrisch vermogen van backupverwarmerrelais K800 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_2": "Nominaal elektrisch vermogen van backupverwarmerrelais K801 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_3": "Nominaal elektrisch vermogen van backupverwarmerrelais K802 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_4": "Nominaal elektrisch vermogen van backupverwarmerrelais K803 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_5": "Nominaal elektrisch vermogen van backupverwarmerrelais K804 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_6": "Nominaal elektrisch vermogen van backupverwarmerrelais K805 in kW. Alleen als schatting gebruikt."
         }
       },
       "reconfigure": {
@@ -60,7 +108,19 @@
           "electric_power_sensor": "Externe stroomverbruik sensor Entity ID",
           "demo_mode": "Demo Mode",
           "read_only": "Alleen-lezen modus",
-          "unit_id": "Unit-ID"
+          "unit_id": "Unit-ID",
+          "delta_t_offset": "Delta-T-offset",
+          "input_51_scope": "input_51-bereik",
+          "electric_power_sensor_scope": "Bereik externe vermogenssensor",
+          "buh_power_sensor": "BUH-vermogenssensor Entity ID",
+          "bsh_power_sensor": "BSH-vermogenssensor Entity ID",
+          "bsh_power": "BSH ingesteld vermogen (kW)",
+          "buh_stage_power_1": "BUH trap 1 vermogen (kW)",
+          "buh_stage_power_2": "BUH trap 2 vermogen (kW)",
+          "buh_stage_power_3": "BUH trap 3 vermogen (kW)",
+          "buh_stage_power_4": "BUH trap 4 vermogen (kW)",
+          "buh_stage_power_5": "BUH trap 5 vermogen (kW)",
+          "buh_stage_power_6": "BUH trap 6 vermogen (kW)"
         },
         "data_description": {
           "host": "IP address of hostname van de Daikin Altherma warmtepomp",
@@ -70,13 +130,29 @@
           "electric_power_sensor": "Optionele Entity ID voor externe stroomverbruik sensor",
           "demo_mode": "Demo mode inschakelen zonder connectie",
           "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar",
-          "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1."
+          "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1.",
+          "delta_t_offset": "Constante offset in K die van Delta-T wordt afgetrokken (sensorkalibratie).",
+          "input_51_scope": "total als input_51 de backupverwarmer al bevat, compressor als deze alleen de warmtepomp meet.",
+          "electric_power_sensor_scope": "total als de externe meter het hele systeem inclusief BUH meet, compressor als deze alleen de compressor meet.",
+          "buh_power_sensor": "Optioneel gemeten elektrisch BUH-vermogen (W of kW). Heeft voorrang op de trapvermogens.",
+          "bsh_power_sensor": "Optioneel gemeten elektrisch BSH-vermogen (W of kW). Heeft voorrang op het ingestelde vermogen.",
+          "bsh_power": "Nominaal elektrisch BSH-vermogen in kW, gebruikt wanneer de booster loopt en er geen vermogenssensor is ingesteld.",
+          "buh_stage_power_1": "Nominaal elektrisch vermogen van backupverwarmerrelais K800 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_2": "Nominaal elektrisch vermogen van backupverwarmerrelais K801 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_3": "Nominaal elektrisch vermogen van backupverwarmerrelais K802 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_4": "Nominaal elektrisch vermogen van backupverwarmerrelais K803 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_5": "Nominaal elektrisch vermogen van backupverwarmerrelais K804 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_6": "Nominaal elektrisch vermogen van backupverwarmerrelais K805 in kW. Alleen als schatting gebruikt."
         }
       }
     },
     "error": {
       "invalid_unit_id": "Unit-ID moet tussen 1 en 247 liggen.",
-      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijfbewerking actief is. Wacht tot deze is afgerond of stop eerst een lopende SWW eenmalige verwarming."
+      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijfbewerking actief is. Wacht tot deze is afgerond of stop eerst een lopende SWW eenmalige verwarming.",
+      "invalid_scope": "Bereik moet \"total\" of \"compressor\" zijn.",
+      "invalid_delta_t_offset": "Delta-T-offset moet tussen -5,0 en 5,0 K liggen.",
+      "invalid_power": "Vermogen moet tussen 0 en 20 kW liggen.",
+      "invalid_entity_id": "Entity ID moet een tekstwaarde zijn."
     },
     "abort": {
       "unsupported_temperature_unit": "De Daikin Altherma 4-integratie vereist het metrische eenheidssysteem (°C). Home Assistant is momenteel ingesteld op {temperature_unit}. Wijzig het eenheidssysteem naar metrisch en probeer het opnieuw."
@@ -92,19 +168,47 @@
           "slow_scan_interval": "Langzame Scan Interval",
           "electric_power_sensor": "Externe Stroomverbruik Sensor Entity ID",
           "demo_mode": "Demo Mode",
-          "read_only": "Alleen-lezen modus"
+          "read_only": "Alleen-lezen modus",
+          "delta_t_offset": "Delta-T-offset",
+          "input_51_scope": "input_51-bereik",
+          "electric_power_sensor_scope": "Bereik externe vermogenssensor",
+          "buh_power_sensor": "BUH-vermogenssensor Entity ID",
+          "bsh_power_sensor": "BSH-vermogenssensor Entity ID",
+          "bsh_power": "BSH ingesteld vermogen (kW)",
+          "buh_stage_power_1": "BUH trap 1 vermogen (kW)",
+          "buh_stage_power_2": "BUH trap 2 vermogen (kW)",
+          "buh_stage_power_3": "BUH trap 3 vermogen (kW)",
+          "buh_stage_power_4": "BUH trap 4 vermogen (kW)",
+          "buh_stage_power_5": "BUH trap 5 vermogen (kW)",
+          "buh_stage_power_6": "BUH trap 6 vermogen (kW)"
         },
         "data_description": {
           "scan_interval": "Scan interval in seconde voor normale data",
           "slow_scan_interval": "Scan interval in seconde voor langzame data",
           "electric_power_sensor": "Optionele Entity ID voor externe stroomverbruik sensor",
           "demo_mode": "Demo mode inschakelen zonder connectie",
-          "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar"
+          "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar",
+          "delta_t_offset": "Constante offset in K die van Delta-T wordt afgetrokken (sensorkalibratie).",
+          "input_51_scope": "total als input_51 de backupverwarmer al bevat, compressor als deze alleen de warmtepomp meet.",
+          "electric_power_sensor_scope": "total als de externe meter het hele systeem inclusief BUH meet, compressor als deze alleen de compressor meet.",
+          "buh_power_sensor": "Optioneel gemeten elektrisch BUH-vermogen (W of kW). Heeft voorrang op de trapvermogens.",
+          "bsh_power_sensor": "Optioneel gemeten elektrisch BSH-vermogen (W of kW). Heeft voorrang op het ingestelde vermogen.",
+          "bsh_power": "Nominaal elektrisch BSH-vermogen in kW, gebruikt wanneer de booster loopt en er geen vermogenssensor is ingesteld.",
+          "buh_stage_power_1": "Nominaal elektrisch vermogen van backupverwarmerrelais K800 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_2": "Nominaal elektrisch vermogen van backupverwarmerrelais K801 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_3": "Nominaal elektrisch vermogen van backupverwarmerrelais K802 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_4": "Nominaal elektrisch vermogen van backupverwarmerrelais K803 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_5": "Nominaal elektrisch vermogen van backupverwarmerrelais K804 in kW. Alleen als schatting gebruikt.",
+          "buh_stage_power_6": "Nominaal elektrisch vermogen van backupverwarmerrelais K805 in kW. Alleen als schatting gebruikt."
         }
       }
     },
     "error": {
-      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijfbewerking actief is. Wacht tot deze is afgerond of stop eerst een lopende SWW eenmalige verwarming."
+      "read_only_busy": "De alleen-lezen modus kan niet worden ingeschakeld zolang er nog een schrijfbewerking actief is. Wacht tot deze is afgerond of stop eerst een lopende SWW eenmalige verwarming.",
+      "invalid_scope": "Bereik moet \"total\" of \"compressor\" zijn.",
+      "invalid_delta_t_offset": "Delta-T-offset moet tussen -5,0 en 5,0 K liggen.",
+      "invalid_power": "Vermogen moet tussen 0 en 20 kW liggen.",
+      "invalid_entity_id": "Entity ID moet een tekstwaarde zijn."
     }
   },
   "device": {
@@ -669,6 +773,33 @@
       },
       "external_electric_power": {
         "name": "Extern stroomverbruik"
+      },
+      "thermal_heat_output_total": {
+        "name": "Thermisch uitgaand vermogen totaal"
+      },
+      "thermal_heat_output_buh": {
+        "name": "Thermisch uitgaand vermogen BUH"
+      },
+      "thermal_heat_output_bsh": {
+        "name": "Thermisch uitgaand vermogen BSH"
+      },
+      "electrical_power_total": {
+        "name": "Elektrisch vermogen totaal"
+      },
+      "electrical_power_compressor": {
+        "name": "Elektrisch vermogen compressor"
+      },
+      "electrical_power_buh": {
+        "name": "Elektrisch vermogen BUH"
+      },
+      "electrical_power_bsh": {
+        "name": "Elektrisch vermogen BSH"
+      },
+      "cop_system": {
+        "name": "Systeem-CoP"
+      },
+      "cop_compressor": {
+        "name": "Compressor-CoP"
       }
     },
     "number": {

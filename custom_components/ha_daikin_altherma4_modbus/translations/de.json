@@ -12,7 +12,19 @@
           "electric_power_sensor": "Externer elektrischer Leistungssensor Entitäts-ID",
           "demo_mode": "Demo-Modus",
           "read_only": "Nur-Lese-Modus",
-          "unit_id": "Unit-ID"
+          "unit_id": "Unit-ID",
+          "delta_t_offset": "Delta-T-Offset",
+          "input_51_scope": "input_51-Bereich",
+          "electric_power_sensor_scope": "Bereich des externen Leistungssensors",
+          "buh_power_sensor": "BUH-Leistungssensor Entitäts-ID",
+          "bsh_power_sensor": "BSH-Leistungssensor Entitäts-ID",
+          "bsh_power": "BSH konfigurierte Leistung (kW)",
+          "buh_stage_power_1": "BUH Stufe 1 Leistung (kW)",
+          "buh_stage_power_2": "BUH Stufe 2 Leistung (kW)",
+          "buh_stage_power_3": "BUH Stufe 3 Leistung (kW)",
+          "buh_stage_power_4": "BUH Stufe 4 Leistung (kW)",
+          "buh_stage_power_5": "BUH Stufe 5 Leistung (kW)",
+          "buh_stage_power_6": "BUH Stufe 6 Leistung (kW)"
         },
         "data_description": {
           "host": "IP-Adresse oder Hostname der Daikin Wärmepumpe",
@@ -22,7 +34,19 @@
           "electric_power_sensor": "Optionale Entitäts-ID für externen Stromsensor",
           "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren",
           "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar",
-          "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1."
+          "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1.",
+          "delta_t_offset": "Konstanter Offset in K, der vom Delta-T abgezogen wird (Sensor-Kalibrierung).",
+          "input_51_scope": "total, wenn input_51 den Backup-Heizer bereits enthält, compressor, wenn er nur die Wärmepumpe misst.",
+          "electric_power_sensor_scope": "total, wenn der externe Zähler das Gesamtsystem inklusive BUH misst, compressor, wenn er nur den Kompressor misst.",
+          "buh_power_sensor": "Optionale gemessene elektrische BUH-Leistung (W oder kW). Hat Vorrang vor den Stufenleistungen.",
+          "bsh_power_sensor": "Optionale gemessene elektrische BSH-Leistung (W oder kW). Hat Vorrang vor der konfigurierten Leistung.",
+          "bsh_power": "Nominale elektrische BSH-Leistung in kW, verwendet wenn der Heizstab läuft und kein Leistungssensor konfiguriert ist.",
+          "buh_stage_power_1": "Nominale elektrische Leistung des Backup-Heizer-Relais K800 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_2": "Nominale elektrische Leistung des Backup-Heizer-Relais K801 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_3": "Nominale elektrische Leistung des Backup-Heizer-Relais K802 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_4": "Nominale elektrische Leistung des Backup-Heizer-Relais K803 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_5": "Nominale elektrische Leistung des Backup-Heizer-Relais K804 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_6": "Nominale elektrische Leistung des Backup-Heizer-Relais K805 in kW. Nur als Schätzung verwendet."
         }
       },
       "reauth": {
@@ -36,7 +60,19 @@
           "electric_power_sensor": "Externer elektrischer Leistungssensor Entitäts-ID",
           "demo_mode": "Demo-Modus",
           "read_only": "Nur-Lese-Modus",
-          "unit_id": "Unit-ID"
+          "unit_id": "Unit-ID",
+          "delta_t_offset": "Delta-T-Offset",
+          "input_51_scope": "input_51-Bereich",
+          "electric_power_sensor_scope": "Bereich des externen Leistungssensors",
+          "buh_power_sensor": "BUH-Leistungssensor Entitäts-ID",
+          "bsh_power_sensor": "BSH-Leistungssensor Entitäts-ID",
+          "bsh_power": "BSH konfigurierte Leistung (kW)",
+          "buh_stage_power_1": "BUH Stufe 1 Leistung (kW)",
+          "buh_stage_power_2": "BUH Stufe 2 Leistung (kW)",
+          "buh_stage_power_3": "BUH Stufe 3 Leistung (kW)",
+          "buh_stage_power_4": "BUH Stufe 4 Leistung (kW)",
+          "buh_stage_power_5": "BUH Stufe 5 Leistung (kW)",
+          "buh_stage_power_6": "BUH Stufe 6 Leistung (kW)"
         },
         "data_description": {
           "host": "IP-Adresse oder Hostname der Daikin Wärmepumpe",
@@ -46,7 +82,19 @@
           "electric_power_sensor": "Optionale Entitäts-ID für externen Stromsensor",
           "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren",
           "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar",
-          "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1."
+          "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1.",
+          "delta_t_offset": "Konstanter Offset in K, der vom Delta-T abgezogen wird (Sensor-Kalibrierung).",
+          "input_51_scope": "total, wenn input_51 den Backup-Heizer bereits enthält, compressor, wenn er nur die Wärmepumpe misst.",
+          "electric_power_sensor_scope": "total, wenn der externe Zähler das Gesamtsystem inklusive BUH misst, compressor, wenn er nur den Kompressor misst.",
+          "buh_power_sensor": "Optionale gemessene elektrische BUH-Leistung (W oder kW). Hat Vorrang vor den Stufenleistungen.",
+          "bsh_power_sensor": "Optionale gemessene elektrische BSH-Leistung (W oder kW). Hat Vorrang vor der konfigurierten Leistung.",
+          "bsh_power": "Nominale elektrische BSH-Leistung in kW, verwendet wenn der Heizstab läuft und kein Leistungssensor konfiguriert ist.",
+          "buh_stage_power_1": "Nominale elektrische Leistung des Backup-Heizer-Relais K800 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_2": "Nominale elektrische Leistung des Backup-Heizer-Relais K801 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_3": "Nominale elektrische Leistung des Backup-Heizer-Relais K802 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_4": "Nominale elektrische Leistung des Backup-Heizer-Relais K803 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_5": "Nominale elektrische Leistung des Backup-Heizer-Relais K804 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_6": "Nominale elektrische Leistung des Backup-Heizer-Relais K805 in kW. Nur als Schätzung verwendet."
         }
       },
       "reconfigure": {
@@ -60,7 +108,19 @@
           "electric_power_sensor": "Externer elektrischer Leistungssensor Entitäts-ID",
           "demo_mode": "Demo-Modus",
           "read_only": "Nur-Lese-Modus",
-          "unit_id": "Unit-ID"
+          "unit_id": "Unit-ID",
+          "delta_t_offset": "Delta-T-Offset",
+          "input_51_scope": "input_51-Bereich",
+          "electric_power_sensor_scope": "Bereich des externen Leistungssensors",
+          "buh_power_sensor": "BUH-Leistungssensor Entitäts-ID",
+          "bsh_power_sensor": "BSH-Leistungssensor Entitäts-ID",
+          "bsh_power": "BSH konfigurierte Leistung (kW)",
+          "buh_stage_power_1": "BUH Stufe 1 Leistung (kW)",
+          "buh_stage_power_2": "BUH Stufe 2 Leistung (kW)",
+          "buh_stage_power_3": "BUH Stufe 3 Leistung (kW)",
+          "buh_stage_power_4": "BUH Stufe 4 Leistung (kW)",
+          "buh_stage_power_5": "BUH Stufe 5 Leistung (kW)",
+          "buh_stage_power_6": "BUH Stufe 6 Leistung (kW)"
         },
         "data_description": {
           "host": "IP-Adresse oder Hostname der Daikin Wärmepumpe",
@@ -70,13 +130,29 @@
           "electric_power_sensor": "Optionale Entitäts-ID für externen Stromsensor",
           "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren",
           "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar",
-          "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1."
+          "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1.",
+          "delta_t_offset": "Konstanter Offset in K, der vom Delta-T abgezogen wird (Sensor-Kalibrierung).",
+          "input_51_scope": "total, wenn input_51 den Backup-Heizer bereits enthält, compressor, wenn er nur die Wärmepumpe misst.",
+          "electric_power_sensor_scope": "total, wenn der externe Zähler das Gesamtsystem inklusive BUH misst, compressor, wenn er nur den Kompressor misst.",
+          "buh_power_sensor": "Optionale gemessene elektrische BUH-Leistung (W oder kW). Hat Vorrang vor den Stufenleistungen.",
+          "bsh_power_sensor": "Optionale gemessene elektrische BSH-Leistung (W oder kW). Hat Vorrang vor der konfigurierten Leistung.",
+          "bsh_power": "Nominale elektrische BSH-Leistung in kW, verwendet wenn der Heizstab läuft und kein Leistungssensor konfiguriert ist.",
+          "buh_stage_power_1": "Nominale elektrische Leistung des Backup-Heizer-Relais K800 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_2": "Nominale elektrische Leistung des Backup-Heizer-Relais K801 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_3": "Nominale elektrische Leistung des Backup-Heizer-Relais K802 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_4": "Nominale elektrische Leistung des Backup-Heizer-Relais K803 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_5": "Nominale elektrische Leistung des Backup-Heizer-Relais K804 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_6": "Nominale elektrische Leistung des Backup-Heizer-Relais K805 in kW. Nur als Schätzung verwendet."
         }
       }
     },
     "error": {
       "invalid_unit_id": "Die Unit-ID muss zwischen 1 und 247 liegen.",
-      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein Schreibvorgang läuft. Warte, bis dieser beendet ist, oder stoppe zuerst eine laufende Brauchwasser-Einzelaufheizung."
+      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein Schreibvorgang läuft. Warte, bis dieser beendet ist, oder stoppe zuerst eine laufende Brauchwasser-Einzelaufheizung.",
+      "invalid_scope": "Der Bereich muss \"total\" oder \"compressor\" sein.",
+      "invalid_delta_t_offset": "Der Delta-T-Offset muss zwischen -5,0 und 5,0 K liegen.",
+      "invalid_power": "Die Leistung muss zwischen 0 und 20 kW liegen.",
+      "invalid_entity_id": "Die Entitäts-ID muss eine Zeichenkette sein."
     },
     "abort": {
       "unsupported_temperature_unit": "Die Daikin Altherma 4 Integration setzt das metrische Einheitensystem (°C) voraus. Home Assistant ist derzeit auf {temperature_unit} eingestellt. Stelle das Einheitensystem auf metrisch um und versuche es erneut."
@@ -92,19 +168,47 @@
           "slow_scan_interval": "Langsames Scan-Intervall",
           "electric_power_sensor": "Externer elektrischer Leistungssensor Entitäts-ID",
           "demo_mode": "Demo-Modus",
-          "read_only": "Nur-Lese-Modus"
+          "read_only": "Nur-Lese-Modus",
+          "delta_t_offset": "Delta-T-Offset",
+          "input_51_scope": "input_51-Bereich",
+          "electric_power_sensor_scope": "Bereich des externen Leistungssensors",
+          "buh_power_sensor": "BUH-Leistungssensor Entitäts-ID",
+          "bsh_power_sensor": "BSH-Leistungssensor Entitäts-ID",
+          "bsh_power": "BSH konfigurierte Leistung (kW)",
+          "buh_stage_power_1": "BUH Stufe 1 Leistung (kW)",
+          "buh_stage_power_2": "BUH Stufe 2 Leistung (kW)",
+          "buh_stage_power_3": "BUH Stufe 3 Leistung (kW)",
+          "buh_stage_power_4": "BUH Stufe 4 Leistung (kW)",
+          "buh_stage_power_5": "BUH Stufe 5 Leistung (kW)",
+          "buh_stage_power_6": "BUH Stufe 6 Leistung (kW)"
         },
         "data_description": {
           "scan_interval": "Abfrageintervall in Sekunden für normale Daten",
           "slow_scan_interval": "Abfrageintervall in Sekunden für langsame Daten",
           "electric_power_sensor": "Optionale Entitäts-ID für externen Stromsensor",
           "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren",
-          "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar"
+          "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar",
+          "delta_t_offset": "Konstanter Offset in K, der vom Delta-T abgezogen wird (Sensor-Kalibrierung).",
+          "input_51_scope": "total, wenn input_51 den Backup-Heizer bereits enthält, compressor, wenn er nur die Wärmepumpe misst.",
+          "electric_power_sensor_scope": "total, wenn der externe Zähler das Gesamtsystem inklusive BUH misst, compressor, wenn er nur den Kompressor misst.",
+          "buh_power_sensor": "Optionale gemessene elektrische BUH-Leistung (W oder kW). Hat Vorrang vor den Stufenleistungen.",
+          "bsh_power_sensor": "Optionale gemessene elektrische BSH-Leistung (W oder kW). Hat Vorrang vor der konfigurierten Leistung.",
+          "bsh_power": "Nominale elektrische BSH-Leistung in kW, verwendet wenn der Heizstab läuft und kein Leistungssensor konfiguriert ist.",
+          "buh_stage_power_1": "Nominale elektrische Leistung des Backup-Heizer-Relais K800 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_2": "Nominale elektrische Leistung des Backup-Heizer-Relais K801 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_3": "Nominale elektrische Leistung des Backup-Heizer-Relais K802 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_4": "Nominale elektrische Leistung des Backup-Heizer-Relais K803 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_5": "Nominale elektrische Leistung des Backup-Heizer-Relais K804 in kW. Nur als Schätzung verwendet.",
+          "buh_stage_power_6": "Nominale elektrische Leistung des Backup-Heizer-Relais K805 in kW. Nur als Schätzung verwendet."
         }
       }
     },
     "error": {
-      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein Schreibvorgang läuft. Warte, bis dieser beendet ist, oder stoppe zuerst eine laufende Brauchwasser-Einzelaufheizung."
+      "read_only_busy": "Der Nur-Lese-Modus kann nicht aktiviert werden, solange noch ein Schreibvorgang läuft. Warte, bis dieser beendet ist, oder stoppe zuerst eine laufende Brauchwasser-Einzelaufheizung.",
+      "invalid_scope": "Der Bereich muss \"total\" oder \"compressor\" sein.",
+      "invalid_delta_t_offset": "Der Delta-T-Offset muss zwischen -5,0 und 5,0 K liegen.",
+      "invalid_power": "Die Leistung muss zwischen 0 und 20 kW liegen.",
+      "invalid_entity_id": "Die Entitäts-ID muss eine Zeichenkette sein."
     }
   },
   "device": {
@@ -653,6 +757,33 @@
       },
       "external_electric_power": {
         "name": "Externe elektrische Leistung"
+      },
+      "thermal_heat_output_total": {
+        "name": "Thermische Leistung gesamt"
+      },
+      "thermal_heat_output_buh": {
+        "name": "Thermische Leistung BUH"
+      },
+      "thermal_heat_output_bsh": {
+        "name": "Thermische Leistung BSH"
+      },
+      "electrical_power_total": {
+        "name": "Elektrische Leistung gesamt"
+      },
+      "electrical_power_compressor": {
+        "name": "Elektrische Leistung Kompressor"
+      },
+      "electrical_power_buh": {
+        "name": "Elektrische Leistung BUH"
+      },
+      "electrical_power_bsh": {
+        "name": "Elektrische Leistung BSH"
+      },
+      "cop_system": {
+        "name": "System-Leistungszahl (CoP)"
+      },
+      "cop_compressor": {
+        "name": "Kompressor-Leistungszahl (CoP)"
       }
     },
     "number": {

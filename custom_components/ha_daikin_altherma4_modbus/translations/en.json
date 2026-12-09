@@ -12,7 +12,19 @@
           "electric_power_sensor": "External Electric Power Sensor Entity ID",
           "demo_mode": "Demo Mode",
           "read_only": "Read-only Mode",
-          "unit_id": "Unit ID"
+          "unit_id": "Unit ID",
+          "delta_t_offset": "Delta-T Offset",
+          "input_51_scope": "input_51 Scope",
+          "electric_power_sensor_scope": "External Power Sensor Scope",
+          "buh_power_sensor": "BUH Power Sensor Entity ID",
+          "bsh_power_sensor": "BSH Power Sensor Entity ID",
+          "bsh_power": "BSH Configured Power (kW)",
+          "buh_stage_power_1": "BUH Stage 1 Power (kW)",
+          "buh_stage_power_2": "BUH Stage 2 Power (kW)",
+          "buh_stage_power_3": "BUH Stage 3 Power (kW)",
+          "buh_stage_power_4": "BUH Stage 4 Power (kW)",
+          "buh_stage_power_5": "BUH Stage 5 Power (kW)",
+          "buh_stage_power_6": "BUH Stage 6 Power (kW)"
         },
         "data_description": {
           "host": "IP address or hostname of the Daikin Altherma heat pump",
@@ -22,7 +34,19 @@
           "electric_power_sensor": "Optional entity ID for external electric power sensor",
           "demo_mode": "Enable demo mode without real connection",
           "read_only": "Block all write access to the heat pump while keeping entities visible",
-          "unit_id": "Modbus unit address (slave ID) of the heat pump, usually 1."
+          "unit_id": "Modbus unit address (slave ID) of the heat pump, usually 1.",
+          "delta_t_offset": "Constant offset in K subtracted from Delta-T (sensor calibration).",
+          "input_51_scope": "total if input_51 already includes the backup heater, compressor if it measures only the heat pump.",
+          "electric_power_sensor_scope": "total if the external meter measures the whole system (including BUH), compressor if it measures only the compressor.",
+          "buh_power_sensor": "Optional measured BUH electrical power (W or kW). Takes precedence over the stage powers.",
+          "bsh_power_sensor": "Optional measured BSH (DHW tank booster) electrical power (W or kW). Takes precedence over the configured power.",
+          "bsh_power": "Nominal BSH electrical power in kW, used when the booster is running and no power sensor is configured.",
+          "buh_stage_power_1": "Nominal electrical power of backup heater relay K800 in kW. Used only as an estimate.",
+          "buh_stage_power_2": "Nominal electrical power of backup heater relay K801 in kW. Used only as an estimate.",
+          "buh_stage_power_3": "Nominal electrical power of backup heater relay K802 in kW. Used only as an estimate.",
+          "buh_stage_power_4": "Nominal electrical power of backup heater relay K803 in kW. Used only as an estimate.",
+          "buh_stage_power_5": "Nominal electrical power of backup heater relay K804 in kW. Used only as an estimate.",
+          "buh_stage_power_6": "Nominal electrical power of backup heater relay K805 in kW. Used only as an estimate."
         }
       },
       "reauth": {
@@ -36,7 +60,19 @@
           "electric_power_sensor": "External Electric Power Sensor Entity ID",
           "demo_mode": "Demo Mode",
           "read_only": "Read-only Mode",
-          "unit_id": "Unit ID"
+          "unit_id": "Unit ID",
+          "delta_t_offset": "Delta-T Offset",
+          "input_51_scope": "input_51 Scope",
+          "electric_power_sensor_scope": "External Power Sensor Scope",
+          "buh_power_sensor": "BUH Power Sensor Entity ID",
+          "bsh_power_sensor": "BSH Power Sensor Entity ID",
+          "bsh_power": "BSH Configured Power (kW)",
+          "buh_stage_power_1": "BUH Stage 1 Power (kW)",
+          "buh_stage_power_2": "BUH Stage 2 Power (kW)",
+          "buh_stage_power_3": "BUH Stage 3 Power (kW)",
+          "buh_stage_power_4": "BUH Stage 4 Power (kW)",
+          "buh_stage_power_5": "BUH Stage 5 Power (kW)",
+          "buh_stage_power_6": "BUH Stage 6 Power (kW)"
         },
         "data_description": {
           "host": "IP address or hostname of the Daikin Altherma heat pump",
@@ -46,7 +82,19 @@
           "electric_power_sensor": "Optional entity ID for external electric power sensor",
           "demo_mode": "Enable demo mode without real connection",
           "read_only": "Block all write access to the heat pump while keeping entities visible",
-          "unit_id": "Modbus unit address (slave ID) of the heat pump, usually 1."
+          "unit_id": "Modbus unit address (slave ID) of the heat pump, usually 1.",
+          "delta_t_offset": "Constant offset in K subtracted from Delta-T (sensor calibration).",
+          "input_51_scope": "total if input_51 already includes the backup heater, compressor if it measures only the heat pump.",
+          "electric_power_sensor_scope": "total if the external meter measures the whole system (including BUH), compressor if it measures only the compressor.",
+          "buh_power_sensor": "Optional measured BUH electrical power (W or kW). Takes precedence over the stage powers.",
+          "bsh_power_sensor": "Optional measured BSH (DHW tank booster) electrical power (W or kW). Takes precedence over the configured power.",
+          "bsh_power": "Nominal BSH electrical power in kW, used when the booster is running and no power sensor is configured.",
+          "buh_stage_power_1": "Nominal electrical power of backup heater relay K800 in kW. Used only as an estimate.",
+          "buh_stage_power_2": "Nominal electrical power of backup heater relay K801 in kW. Used only as an estimate.",
+          "buh_stage_power_3": "Nominal electrical power of backup heater relay K802 in kW. Used only as an estimate.",
+          "buh_stage_power_4": "Nominal electrical power of backup heater relay K803 in kW. Used only as an estimate.",
+          "buh_stage_power_5": "Nominal electrical power of backup heater relay K804 in kW. Used only as an estimate.",
+          "buh_stage_power_6": "Nominal electrical power of backup heater relay K805 in kW. Used only as an estimate."
         }
       },
       "reconfigure": {
@@ -60,7 +108,19 @@
           "electric_power_sensor": "External Electric Power Sensor Entity ID",
           "demo_mode": "Demo Mode",
           "read_only": "Read-only Mode",
-          "unit_id": "Unit ID"
+          "unit_id": "Unit ID",
+          "delta_t_offset": "Delta-T Offset",
+          "input_51_scope": "input_51 Scope",
+          "electric_power_sensor_scope": "External Power Sensor Scope",
+          "buh_power_sensor": "BUH Power Sensor Entity ID",
+          "bsh_power_sensor": "BSH Power Sensor Entity ID",
+          "bsh_power": "BSH Configured Power (kW)",
+          "buh_stage_power_1": "BUH Stage 1 Power (kW)",
+          "buh_stage_power_2": "BUH Stage 2 Power (kW)",
+          "buh_stage_power_3": "BUH Stage 3 Power (kW)",
+          "buh_stage_power_4": "BUH Stage 4 Power (kW)",
+          "buh_stage_power_5": "BUH Stage 5 Power (kW)",
+          "buh_stage_power_6": "BUH Stage 6 Power (kW)"
         },
         "data_description": {
           "host": "IP address or hostname of the Daikin Altherma heat pump",
@@ -70,13 +130,29 @@
           "electric_power_sensor": "Optional entity ID for external electric power sensor",
           "demo_mode": "Enable demo mode without real connection",
           "read_only": "Block all write access to the heat pump while keeping entities visible",
-          "unit_id": "Modbus unit address (slave ID) of the heat pump, usually 1."
+          "unit_id": "Modbus unit address (slave ID) of the heat pump, usually 1.",
+          "delta_t_offset": "Constant offset in K subtracted from Delta-T (sensor calibration).",
+          "input_51_scope": "total if input_51 already includes the backup heater, compressor if it measures only the heat pump.",
+          "electric_power_sensor_scope": "total if the external meter measures the whole system (including BUH), compressor if it measures only the compressor.",
+          "buh_power_sensor": "Optional measured BUH electrical power (W or kW). Takes precedence over the stage powers.",
+          "bsh_power_sensor": "Optional measured BSH (DHW tank booster) electrical power (W or kW). Takes precedence over the configured power.",
+          "bsh_power": "Nominal BSH electrical power in kW, used when the booster is running and no power sensor is configured.",
+          "buh_stage_power_1": "Nominal electrical power of backup heater relay K800 in kW. Used only as an estimate.",
+          "buh_stage_power_2": "Nominal electrical power of backup heater relay K801 in kW. Used only as an estimate.",
+          "buh_stage_power_3": "Nominal electrical power of backup heater relay K802 in kW. Used only as an estimate.",
+          "buh_stage_power_4": "Nominal electrical power of backup heater relay K803 in kW. Used only as an estimate.",
+          "buh_stage_power_5": "Nominal electrical power of backup heater relay K804 in kW. Used only as an estimate.",
+          "buh_stage_power_6": "Nominal electrical power of backup heater relay K805 in kW. Used only as an estimate."
         }
       }
     },
     "error": {
       "invalid_unit_id": "Unit ID must be between 1 and 247.",
-      "read_only_busy": "Read-only mode cannot be enabled while a write operation is still running. Wait until it finishes, or stop a running DHW single heat-up first."
+      "read_only_busy": "Read-only mode cannot be enabled while a write operation is still running. Wait until it finishes, or stop a running DHW single heat-up first.",
+      "invalid_scope": "Scope must be either \"total\" or \"compressor\".",
+      "invalid_delta_t_offset": "Delta-T offset must be between -5.0 and 5.0 K.",
+      "invalid_power": "Power must be between 0 and 20 kW.",
+      "invalid_entity_id": "Entity ID must be a string."
     },
     "abort": {
       "unsupported_temperature_unit": "The Daikin Altherma 4 integration requires the metric unit system (°C). Home Assistant is currently configured for {temperature_unit}. Change the unit system to metric and try again."
@@ -92,19 +168,47 @@
           "slow_scan_interval": "Slow Scan Interval",
           "electric_power_sensor": "External Electric Power Sensor Entity ID",
           "demo_mode": "Demo Mode",
-          "read_only": "Read-only Mode"
+          "read_only": "Read-only Mode",
+          "delta_t_offset": "Delta-T Offset",
+          "input_51_scope": "input_51 Scope",
+          "electric_power_sensor_scope": "External Power Sensor Scope",
+          "buh_power_sensor": "BUH Power Sensor Entity ID",
+          "bsh_power_sensor": "BSH Power Sensor Entity ID",
+          "bsh_power": "BSH Configured Power (kW)",
+          "buh_stage_power_1": "BUH Stage 1 Power (kW)",
+          "buh_stage_power_2": "BUH Stage 2 Power (kW)",
+          "buh_stage_power_3": "BUH Stage 3 Power (kW)",
+          "buh_stage_power_4": "BUH Stage 4 Power (kW)",
+          "buh_stage_power_5": "BUH Stage 5 Power (kW)",
+          "buh_stage_power_6": "BUH Stage 6 Power (kW)"
         },
         "data_description": {
           "scan_interval": "Scan interval in seconds for normal data",
           "slow_scan_interval": "Scan interval in seconds for slow data",
           "electric_power_sensor": "Optional entity ID for external electric power sensor",
           "demo_mode": "Enable demo mode without real connection",
-          "read_only": "Block all write access to the heat pump while keeping entities visible"
+          "read_only": "Block all write access to the heat pump while keeping entities visible",
+          "delta_t_offset": "Constant offset in K subtracted from Delta-T (sensor calibration).",
+          "input_51_scope": "total if input_51 already includes the backup heater, compressor if it measures only the heat pump.",
+          "electric_power_sensor_scope": "total if the external meter measures the whole system (including BUH), compressor if it measures only the compressor.",
+          "buh_power_sensor": "Optional measured BUH electrical power (W or kW). Takes precedence over the stage powers.",
+          "bsh_power_sensor": "Optional measured BSH (DHW tank booster) electrical power (W or kW). Takes precedence over the configured power.",
+          "bsh_power": "Nominal BSH electrical power in kW, used when the booster is running and no power sensor is configured.",
+          "buh_stage_power_1": "Nominal electrical power of backup heater relay K800 in kW. Used only as an estimate.",
+          "buh_stage_power_2": "Nominal electrical power of backup heater relay K801 in kW. Used only as an estimate.",
+          "buh_stage_power_3": "Nominal electrical power of backup heater relay K802 in kW. Used only as an estimate.",
+          "buh_stage_power_4": "Nominal electrical power of backup heater relay K803 in kW. Used only as an estimate.",
+          "buh_stage_power_5": "Nominal electrical power of backup heater relay K804 in kW. Used only as an estimate.",
+          "buh_stage_power_6": "Nominal electrical power of backup heater relay K805 in kW. Used only as an estimate."
         }
       }
     },
     "error": {
-      "read_only_busy": "Read-only mode cannot be enabled while a write operation is still running. Wait until it finishes, or stop a running DHW single heat-up first."
+      "read_only_busy": "Read-only mode cannot be enabled while a write operation is still running. Wait until it finishes, or stop a running DHW single heat-up first.",
+      "invalid_scope": "Scope must be either \"total\" or \"compressor\".",
+      "invalid_delta_t_offset": "Delta-T offset must be between -5.0 and 5.0 K.",
+      "invalid_power": "Power must be between 0 and 20 kW.",
+      "invalid_entity_id": "Entity ID must be a string."
     }
   },
   "device": {
@@ -669,6 +773,33 @@
       },
       "external_electric_power": {
         "name": "External Electric Power"
+      },
+      "thermal_heat_output_total": {
+        "name": "Thermal Heat Output Total"
+      },
+      "thermal_heat_output_buh": {
+        "name": "Thermal Heat Output BUH"
+      },
+      "thermal_heat_output_bsh": {
+        "name": "Thermal Heat Output BSH"
+      },
+      "electrical_power_total": {
+        "name": "Electrical Power Total"
+      },
+      "electrical_power_compressor": {
+        "name": "Electrical Power Compressor"
+      },
+      "electrical_power_buh": {
+        "name": "Electrical Power BUH"
+      },
+      "electrical_power_bsh": {
+        "name": "Electrical Power BSH"
+      },
+      "cop_system": {
+        "name": "System Coefficient of Performance"
+      },
+      "cop_compressor": {
+        "name": "Compressor Coefficient of Performance"
       }
     },
     "number": {

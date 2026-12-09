@@ -295,6 +295,42 @@ def _load_config_flow_module(monkeypatch):
     const_module.DEFAULT_UNIT_ID = 1
     const_module.SLOW_SCAN_INTERVAL = 600
     const_module.NORMAL_SCAN_INTERVAL = 10
+    const_module.BUH_STAGE_POWER_KEYS = tuple(
+        f"buh_stage_power_{index}" for index in range(1, 7)
+    )
+    const_module.CONF_BSH_POWER = "bsh_power"
+    const_module.CONF_BSH_POWER_SENSOR = "bsh_power_sensor"
+    const_module.CONF_BUH_POWER_SENSOR = "buh_power_sensor"
+    const_module.CONF_DELTA_T_OFFSET = "delta_t_offset"
+    const_module.CONF_ELECTRIC_POWER_SENSOR_SCOPE = "electric_power_sensor_scope"
+    const_module.CONF_INPUT_51_SCOPE = "input_51_scope"
+    const_module.DEFAULT_BSH_POWER = 0.0
+    const_module.DEFAULT_BUH_STAGE_POWER = 0.0
+    const_module.DEFAULT_DELTA_T_OFFSET = 0.0
+    const_module.DEFAULT_ELECTRIC_POWER_SENSOR_SCOPE = "total"
+    const_module.DEFAULT_INPUT_51_SCOPE = "total"
+    const_module.ELECTRIC_POWER_SCOPES = ("compressor", "total")
+    const_module.SCOPE_COMPRESSOR = "compressor"
+    const_module.SCOPE_TOTAL = "total"
+    const_module.REGISTER_BSH_RUN = "discrete_8"
+    const_module.REGISTER_BSH_RUN_STATUS = "input_32"
+    const_module.REGISTER_BUH_RELAYS = (
+        "discrete_2",
+        "discrete_3",
+        "discrete_4",
+        "discrete_5",
+        "discrete_6",
+        "discrete_7",
+    )
+    const_module.REGISTER_DEFROST_ACTIVE = "input_35"
+    const_module.REGISTER_FLOW_RATE = "input_49"
+    const_module.REGISTER_HEAT_PUMP_POWER = "input_51"
+    const_module.REGISTER_LEAVING_WATER_TEMP = "input_40"
+    const_module.REGISTER_LEAVING_WATER_TEMP_BUH = "input_41"
+    const_module.REGISTER_OPERATION_MODE = "holding_3"
+    const_module.REGISTER_RETURN_WATER_TEMP = "input_42"
+    const_module.REGISTER_ROOM_OPERATION_MODE_ACTUAL = "input_38"
+    const_module.REGISTER_THREE_WAY_VALVE = "input_37"
     const_module.SPECIAL_REGISTER_NOT_SUPPORTED = 32767
     const_module.SPECIAL_REGISTER_NOT_AVAILABLE = 32766
     const_module.SPECIAL_REGISTER_WAITING = 32765
@@ -430,6 +466,42 @@ def _load_integration_module(monkeypatch):
     const_module.DEFAULT_UNIT_ID = 1
     const_module.SLOW_SCAN_INTERVAL = 600
     const_module.NORMAL_SCAN_INTERVAL = 10
+    const_module.BUH_STAGE_POWER_KEYS = tuple(
+        f"buh_stage_power_{index}" for index in range(1, 7)
+    )
+    const_module.CONF_BSH_POWER = "bsh_power"
+    const_module.CONF_BSH_POWER_SENSOR = "bsh_power_sensor"
+    const_module.CONF_BUH_POWER_SENSOR = "buh_power_sensor"
+    const_module.CONF_DELTA_T_OFFSET = "delta_t_offset"
+    const_module.CONF_ELECTRIC_POWER_SENSOR_SCOPE = "electric_power_sensor_scope"
+    const_module.CONF_INPUT_51_SCOPE = "input_51_scope"
+    const_module.DEFAULT_BSH_POWER = 0.0
+    const_module.DEFAULT_BUH_STAGE_POWER = 0.0
+    const_module.DEFAULT_DELTA_T_OFFSET = 0.0
+    const_module.DEFAULT_ELECTRIC_POWER_SENSOR_SCOPE = "total"
+    const_module.DEFAULT_INPUT_51_SCOPE = "total"
+    const_module.ELECTRIC_POWER_SCOPES = ("compressor", "total")
+    const_module.SCOPE_COMPRESSOR = "compressor"
+    const_module.SCOPE_TOTAL = "total"
+    const_module.REGISTER_BSH_RUN = "discrete_8"
+    const_module.REGISTER_BSH_RUN_STATUS = "input_32"
+    const_module.REGISTER_BUH_RELAYS = (
+        "discrete_2",
+        "discrete_3",
+        "discrete_4",
+        "discrete_5",
+        "discrete_6",
+        "discrete_7",
+    )
+    const_module.REGISTER_DEFROST_ACTIVE = "input_35"
+    const_module.REGISTER_FLOW_RATE = "input_49"
+    const_module.REGISTER_HEAT_PUMP_POWER = "input_51"
+    const_module.REGISTER_LEAVING_WATER_TEMP = "input_40"
+    const_module.REGISTER_LEAVING_WATER_TEMP_BUH = "input_41"
+    const_module.REGISTER_OPERATION_MODE = "holding_3"
+    const_module.REGISTER_RETURN_WATER_TEMP = "input_42"
+    const_module.REGISTER_ROOM_OPERATION_MODE_ACTUAL = "input_38"
+    const_module.REGISTER_THREE_WAY_VALVE = "input_37"
     const_module.SPECIAL_REGISTER_NOT_SUPPORTED = 32767
     const_module.SPECIAL_REGISTER_NOT_AVAILABLE = 32766
     const_module.SPECIAL_REGISTER_WAITING = 32765
@@ -643,6 +715,19 @@ def _load_sensor_module(monkeypatch):
     const_module.SPECIAL_REGISTER_WAITING = 32765
     const_module.SPECIAL_REGISTER_VALUES = frozenset({32765, 32766, 32767})
     monkeypatch.setitem(sys.modules, const_module_name, const_module)
+
+    # Install fake parent packages so the real entities/__init__.py (which
+    # imports climate and friends) is not executed while loading sensor.
+    base_path = (
+        Path(__file__).resolve().parents[2]
+        / "custom_components"
+        / "ha_daikin_altherma4_modbus"
+    )
+    for sub in ("entities", "core", "integration"):
+        parent_name = f"{package_name}.{sub}"
+        parent = types.ModuleType(parent_name)
+        parent.__path__ = [str(base_path / sub)]
+        monkeypatch.setitem(sys.modules, parent_name, parent)
 
     return importlib.import_module(sensor_module_name)
 
