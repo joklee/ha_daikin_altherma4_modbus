@@ -12,6 +12,13 @@ from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ha_daikin_altherma4_modbus.core.const import (
+    BUH_STAGE_POWER_KEYS,
+    CONF_BSH_POWER,
+    CONF_BSH_POWER_SENSOR,
+    CONF_BUH_POWER_SENSOR,
+    CONF_DELTA_T_OFFSET,
+    CONF_ELECTRIC_POWER_SENSOR_SCOPE,
+    CONF_INPUT_51_SCOPE,
     CONF_UNIT_ID,
     DOMAIN,
 )
@@ -1848,3 +1855,300 @@ def test_config_flow_registers_as_handler_for_domain():
     # migrated at boot by ``async_migrate_entry`` without user interaction.
     assert ConfigFlow.VERSION == 2
     assert ConfigFlow.MINOR_VERSION == 1
+
+
+@pytest.mark.asyncio
+async def test_options_flow_persists_thermal_options(hass, enable_custom_integrations):
+    """Thermal/electrical options are written and unknown keys survive."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15, "some_future_option": "keep-me"},
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "form"
+
+    user_input = {
+        "scan_interval": 15,
+        "slow_scan_interval": 300,
+        "demo_mode": False,
+        CONF_DELTA_T_OFFSET: 1.5,
+        CONF_INPUT_51_SCOPE: "compressor",
+        CONF_ELECTRIC_POWER_SENSOR_SCOPE: "compressor",
+        CONF_BUH_POWER_SENSOR: "  sensor.buh  ",
+        CONF_BSH_POWER_SENSOR: "sensor.bsh",
+        CONF_BSH_POWER: 2.0,
+        "buh_stage_power_1": 1.0,
+        "buh_stage_power_2": 2.0,
+    }
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input
+    )
+
+    assert result["type"] == "create_entry"
+    options = result["data"]
+    assert options[CONF_DELTA_T_OFFSET] == 1.5
+    assert options[CONF_INPUT_51_SCOPE] == "compressor"
+    assert options[CONF_ELECTRIC_POWER_SENSOR_SCOPE] == "compressor"
+    assert options[CONF_BUH_POWER_SENSOR] == "sensor.buh"
+    assert options[CONF_BSH_POWER_SENSOR] == "sensor.bsh"
+    assert options[CONF_BSH_POWER] == 2.0
+    assert options["buh_stage_power_1"] == 1.0
+    assert options["buh_stage_power_2"] == 2.0
+    assert options["some_future_option"] == "keep-me"
+
+
+@pytest.mark.asyncio
+async def test_options_flow_clears_empty_thermal_sensor_ids(
+    hass, enable_custom_integrations
+):
+    """Clearing a previously configured sensor entity removes the key."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={
+            "scan_interval": 15,
+            CONF_BUH_POWER_SENSOR: "sensor.buh",
+            CONF_BSH_POWER_SENSOR: "sensor.bsh",
+        },
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            CONF_BUH_POWER_SENSOR: "   ",
+            CONF_BSH_POWER_SENSOR: "",
+        },
+    )
+
+    assert result["type"] == "create_entry"
+    assert CONF_BUH_POWER_SENSOR not in result["data"]
+    assert CONF_BSH_POWER_SENSOR not in result["data"]
+
+
+@pytest.mark.asyncio
+async def test_options_flow_rejects_invalid_scope(hass, enable_custom_integrations):
+    """An invalid electrical scope re-renders the form with an error."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15},
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            CONF_INPUT_51_SCOPE: "bogus",
+            CONF_ELECTRIC_POWER_SENSOR_SCOPE: "bogus",
+        },
+    )
+
+    assert result["type"] == "form"
+    assert result["step_id"] == "init"
+    assert result["errors"] == {
+        CONF_INPUT_51_SCOPE: "invalid_scope",
+        CONF_ELECTRIC_POWER_SENSOR_SCOPE: "invalid_scope",
+    }
+
+
+def test_advanced_schema_rejects_out_of_range_values():
+    """The form schema rejects out-of-range thermal values before merging."""
+    import voluptuous as vol
+
+    schema = vol.Schema(config_flow_module._advanced_option_fields({}))
+
+    with pytest.raises(vol.Invalid):
+        schema({CONF_DELTA_T_OFFSET: 42.0})
+    with pytest.raises(vol.Invalid):
+        schema({CONF_DELTA_T_OFFSET: -6.0})
+    with pytest.raises(vol.Invalid):
+        schema({CONF_BSH_POWER: -1.0})
+    with pytest.raises(vol.Invalid):
+        schema({"buh_stage_power_1": 99.0})
+
+
+def test_validate_advanced_values_reports_invalid_fields():
+    """The defensive validator maps bad values to their specific errors."""
+    errors = config_flow_module._validate_advanced_values(
+        {
+            CONF_INPUT_51_SCOPE: "bogus",
+            CONF_ELECTRIC_POWER_SENSOR_SCOPE: "bogus",
+            CONF_DELTA_T_OFFSET: "not-a-number",
+            CONF_BSH_POWER: "not-a-number",
+            "buh_stage_power_1": 99.0,
+        }
+    )
+
+    assert errors == {
+        CONF_INPUT_51_SCOPE: "invalid_scope",
+        CONF_ELECTRIC_POWER_SENSOR_SCOPE: "invalid_scope",
+        CONF_DELTA_T_OFFSET: "invalid_delta_t_offset",
+        CONF_BSH_POWER: "invalid_power",
+        "buh_stage_power_1": "invalid_power",
+    }
+
+
+@pytest.mark.asyncio
+async def test_options_flow_thermal_defaults(hass, enable_custom_integrations):
+    """The advanced fields default to the documented values."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15},
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    schema = result["data_schema"]
+    defaults = schema({})
+
+    assert defaults[CONF_DELTA_T_OFFSET] == 0.0
+    assert defaults[CONF_INPUT_51_SCOPE] == "total"
+    assert defaults[CONF_ELECTRIC_POWER_SENSOR_SCOPE] == "total"
+    assert defaults[CONF_BSH_POWER] == 0.0
+    for key in BUH_STAGE_POWER_KEYS:
+        assert defaults[key] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_config_flow_reauth_preserves_thermal_and_unknown_options(
+    hass, enable_custom_integrations
+):
+    """Reauth updates advanced options while preserving unknown keys."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={
+            "scan_interval": 15,
+            CONF_DELTA_T_OFFSET: 0.5,
+            CONF_INPUT_51_SCOPE: "total",
+            "some_future_option": "keep-me",
+        },
+    )
+    entry.add_to_hass(hass)
+
+    with mock.patch.object(
+        hass.config_entries, "async_schedule_reload", new=mock.MagicMock()
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={
+                "source": config_entries.SOURCE_REAUTH,
+                "entry_id": entry.entry_id,
+            },
+            data={
+                CONF_HOST: "192.168.1.200",
+                CONF_PORT: 502,
+                "scan_interval": 20,
+                "slow_scan_interval": 400,
+                "demo_mode": True,
+                CONF_DELTA_T_OFFSET: 1.0,
+                CONF_INPUT_51_SCOPE: "compressor",
+                CONF_BUH_POWER_SENSOR: "sensor.buh",
+            },
+        )
+
+    assert result["type"] == "abort"
+    assert result["reason"] == "reauth_successful"
+    assert entry.options[CONF_DELTA_T_OFFSET] == 1.0
+    assert entry.options[CONF_INPUT_51_SCOPE] == "compressor"
+    assert entry.options[CONF_BUH_POWER_SENSOR] == "sensor.buh"
+    assert entry.options["some_future_option"] == "keep-me"
+
+
+@pytest.mark.asyncio
+async def test_config_flow_reauth_rejects_invalid_scope(
+    hass, enable_custom_integrations
+):
+    """Reauth refuses an invalid electrical scope without saving."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15, CONF_INPUT_51_SCOPE: "total"},
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_REAUTH,
+            "entry_id": entry.entry_id,
+        },
+        data={
+            CONF_HOST: "192.168.1.200",
+            CONF_PORT: 502,
+            "scan_interval": 20,
+            "slow_scan_interval": 400,
+            "demo_mode": True,
+            CONF_INPUT_51_SCOPE: "nonsense",
+        },
+    )
+
+    assert result["type"] == "form"
+    assert result["step_id"] == "reauth"
+    assert result["errors"] == {CONF_INPUT_51_SCOPE: "invalid_scope"}
+    assert entry.options[CONF_INPUT_51_SCOPE] == "total"
+
+
+@pytest.mark.asyncio
+async def test_config_flow_reconfigure_updates_thermal_options(
+    hass, enable_custom_integrations
+):
+    """Reconfigure writes advanced options and keeps unknown keys."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={
+            "scan_interval": 15,
+            CONF_DELTA_T_OFFSET: 0.0,
+            "some_future_option": "keep-me",
+        },
+    )
+    entry.add_to_hass(hass)
+
+    with mock.patch.object(
+        hass.config_entries, "async_schedule_reload", new=mock.MagicMock()
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={
+                "source": config_entries.SOURCE_RECONFIGURE,
+                "entry_id": entry.entry_id,
+            },
+            data={
+                CONF_HOST: "192.168.1.200",
+                CONF_PORT: 502,
+                "scan_interval": 20,
+                "slow_scan_interval": 400,
+                "demo_mode": True,
+                CONF_DELTA_T_OFFSET: -0.5,
+                CONF_ELECTRIC_POWER_SENSOR_SCOPE: "compressor",
+                "buh_stage_power_3": 1.5,
+            },
+        )
+
+    assert result["type"] == "abort"
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.options[CONF_DELTA_T_OFFSET] == -0.5
+    assert entry.options[CONF_ELECTRIC_POWER_SENSOR_SCOPE] == "compressor"
+    assert entry.options["buh_stage_power_3"] == 1.5
+    assert entry.options["some_future_option"] == "keep-me"

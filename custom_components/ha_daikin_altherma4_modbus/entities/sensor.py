@@ -17,7 +17,36 @@ from ..common import (
     is_entity_available,
     is_unavailable_value,
 )
-from ..core.const import DOMAIN, SPECIAL_REGISTER_NOT_SUPPORTED
+from ..core.const import (
+    BUH_STAGE_POWER_KEYS,
+    CONF_BSH_POWER,
+    CONF_BSH_POWER_SENSOR,
+    CONF_BUH_POWER_SENSOR,
+    CONF_DELTA_T_OFFSET,
+    CONF_ELECTRIC_POWER_SENSOR_SCOPE,
+    CONF_INPUT_51_SCOPE,
+    DEFAULT_BSH_POWER,
+    DEFAULT_BUH_STAGE_POWER,
+    DEFAULT_DELTA_T_OFFSET,
+    DEFAULT_ELECTRIC_POWER_SENSOR_SCOPE,
+    DEFAULT_INPUT_51_SCOPE,
+    DOMAIN,
+    REGISTER_BSH_RUN,
+    REGISTER_BSH_RUN_STATUS,
+    REGISTER_BUH_RELAYS,
+    REGISTER_DEFROST_ACTIVE,
+    REGISTER_FLOW_RATE,
+    REGISTER_HEAT_PUMP_POWER,
+    REGISTER_LEAVING_WATER_TEMP,
+    REGISTER_LEAVING_WATER_TEMP_BUH,
+    REGISTER_OPERATION_MODE,
+    REGISTER_RETURN_WATER_TEMP,
+    REGISTER_ROOM_OPERATION_MODE_ACTUAL,
+    REGISTER_THREE_WAY_VALVE,
+    SCOPE_COMPRESSOR,
+    SPECIAL_REGISTER_NOT_SUPPORTED,
+    WATER_HEAT_FACTOR_W_PER_LPM_K,
+)
 from ..core.register_constants import (
     CALCULATED_DEVICE_INFO,
     CALCULATED_SENSORS,
@@ -133,6 +162,68 @@ async def async_setup_entry(hass, entry, async_add_entities):
         elif calc.calc_type == "cop":
             entities.append(
                 CalculatedCoPSensor(
+                    coordinator=unified_coordinator,
+                    entry=entry,
+                    unique_id=calc.register_name,
+                    unit=calc.unit,
+                    device_class=calc.device_class,
+                    entity_category=calc.entity_category,
+                    device_info=CALCULATED_DEVICE_INFO,
+                    translation_key=calc.translation_key,
+                )
+            )
+        elif calc.calc_type in (
+            "heat_power_total",
+            "heat_power_buh",
+            "heat_power_bsh",
+        ):
+            sensor_class = {
+                "heat_power_total": TotalThermalHeatOutput,
+                "heat_power_buh": BuhThermalHeatOutput,
+                "heat_power_bsh": BshThermalHeatOutput,
+            }[calc.calc_type]
+            entities.append(
+                sensor_class(
+                    coordinator=unified_coordinator,
+                    entry=entry,
+                    unique_id=calc.register_name,
+                    unit=calc.unit,
+                    device_class=calc.device_class,
+                    entity_category=calc.entity_category,
+                    device_info=CALCULATED_DEVICE_INFO,
+                    translation_key=calc.translation_key,
+                )
+            )
+        elif calc.calc_type.startswith("electrical_power_"):
+            entities.append(
+                ElectricalPowerSensor(
+                    coordinator=unified_coordinator,
+                    entry=entry,
+                    unique_id=calc.register_name,
+                    unit=calc.unit,
+                    device_class=calc.device_class,
+                    entity_category=calc.entity_category,
+                    device_info=CALCULATED_DEVICE_INFO,
+                    translation_key=calc.translation_key,
+                    role=calc.calc_type.removeprefix("electrical_power_"),
+                )
+            )
+        elif calc.calc_type == "cop_system":
+            entities.append(
+                SystemCoPSensor(
+                    coordinator=unified_coordinator,
+                    entry=entry,
+                    unique_id=calc.register_name,
+                    unit=calc.unit,
+                    device_class=calc.device_class,
+                    entity_category=calc.entity_category,
+                    device_info=CALCULATED_DEVICE_INFO,
+                    translation_key=calc.translation_key,
+                )
+            )
+        elif calc.calc_type == "cop_compressor":
+            entities.append(
+                CompressorCoPSensor(
                     coordinator=unified_coordinator,
                     entry=entry,
                     unique_id=calc.register_name,
@@ -434,88 +525,366 @@ class DaikinInputSensor(
         return val
 
 
-def _external_electric_power_watts(coordinator, entry) -> float | None:
-    """Read the configured external power sensor, normalized to watts.
+def _power_sensor_watts(coordinator, entity_id, label) -> float | None:
+    """Read a configured HA power sensor, normalized to watts.
 
-    Single source of truth for both the display sensor and the CoP
-    calculation so the same data point can never be interpreted twice:
     ``W`` (or unitless, treated as W for backwards compatibility) is used
     as-is, ``kW`` is converted. Any other unit yields None — a misconfigured
     unit must never fabricate a power reading.
     """
-    electric_power_sensor = entry_value(entry, "electric_power_sensor")
-    if not electric_power_sensor:
+    if not entity_id:
         return None
-    state = coordinator.hass.states.get(electric_power_sensor)
+    hass = getattr(coordinator, "hass", None)
+    if hass is None:
+        return None
+    state = hass.states.get(entity_id)
     if not state or state.state in [None, "unknown", "unavailable"]:
         return None
     unit = getattr(state, "attributes", {}).get("unit_of_measurement")
     try:
         value = float(state.state)
     except (TypeError, ValueError):
-        _LOGGER.warning(
-            "ExternalElectricPowerSensor: Cannot convert %s to float",
-            state.state,
-        )
+        _LOGGER.warning("%s: Cannot convert %s to float", label, state.state)
         return None
     if unit == "kW":
         return value * 1000
     if unit is None or unit == "W":
         return value
-    _LOGGER.warning(
-        "ExternalElectricPowerSensor: Unsupported unit %s, expected W or kW",
-        unit,
-    )
+    _LOGGER.warning("%s: Unsupported unit %s, expected W or kW", label, unit)
     return None
 
 
-def calculate_thermal_heat_output(coordinator):
-    """Berechnet die thermische Leistung in W, oder None wenn Daten fehlen.
+def _external_electric_power_watts(coordinator, entry) -> float | None:
+    """Read the configured external power sensor, normalized to watts.
 
-    Fehlende Register (unavailable) dürfen nie als 0 in die Berechnung
-    einfließen: Eine echte 0 L/min bzw. 0 °C ist eine gültige Messung,
-    fehlende Daten müssen dagegen unknown liefern.
+    Single source of truth for both the display sensor and the CoP
+    calculation so the same data point can never be interpreted twice.
     """
-    from ..core.const import (
-        REGISTER_FLOW_RATE,
-        REGISTER_LEAVING_WATER_TEMP,
-        REGISTER_RETURN_WATER_TEMP,
+    return _power_sensor_watts(
+        coordinator,
+        entry_value(entry, "electric_power_sensor"),
+        "ExternalElectricPowerSensor",
     )
 
-    # Flow, Vorlauf- und Rücklauftemperatur aus den Input-Sensoren (bereits skaliert)
-    flow_data = coordinator.data.get(REGISTER_FLOW_RATE, {})
-    flow = get_register_value(flow_data)  # Flow rate in L/min
-    temp_vl_data = coordinator.data.get(REGISTER_LEAVING_WATER_TEMP, {})
-    temp_vl = get_register_value(temp_vl_data)  # Leaving water temperature PHE in °C
-    temp_rl_data = coordinator.data.get(REGISTER_RETURN_WATER_TEMP, {})
-    temp_rl = get_register_value(temp_rl_data)  # Return water temperature in °C
 
+def _entry_float(entry, key, default: float) -> float:
+    """Read an option as float, falling back to ``default`` when invalid."""
+    value = entry_value(entry, key, default)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def _register_measurement(coordinator, register_name):
+    """Return a scaled register value or None for missing/unavailable data."""
+    data = getattr(coordinator, "data", None)
+    if not data:
+        return None
+    raw = data.get(register_name)
+    if raw is None:
+        return None
+    value = get_register_value(raw)
+    if value is None or is_unavailable_value(value):
+        return None
+    return value
+
+
+MODE_HEATING = "heating"
+MODE_COOLING = "cooling"
+MODE_UNKNOWN = "unknown"
+
+
+def detect_operation_mode(coordinator) -> str:
+    """Resolve the effective operation mode for the Delta-T sign.
+
+    ``input_38`` is the primary signal. Defrost (``input_35``) and DHW
+    (``input_37``) keep the heating sign even when ``input_38`` briefly
+    reports no mode, and ``holding_3`` is the final fallback.
+    """
+    operation_mode = _register_measurement(
+        coordinator, REGISTER_ROOM_OPERATION_MODE_ACTUAL
+    )
+    if operation_mode == 2:
+        return MODE_COOLING
+    if operation_mode == 1:
+        return MODE_HEATING
+
+    if _register_measurement(coordinator, REGISTER_DEFROST_ACTIVE) == 1:
+        return MODE_HEATING
+    if _register_measurement(coordinator, REGISTER_THREE_WAY_VALVE) == 1:
+        return MODE_HEATING
+
+    fallback_mode = _register_measurement(coordinator, REGISTER_OPERATION_MODE)
+    if fallback_mode == 2:
+        return MODE_COOLING
+    if fallback_mode == 1:
+        return MODE_HEATING
+    return MODE_UNKNOWN
+
+
+def calculate_corrected_delta_t(coordinator, entry=None):
+    """Return ``(corrected_delta_t, raw_delta_t, operation_mode)``.
+
+    The raw value is ``leaving - return``. The configured offset is a bias
+    correction for that raw difference (sensor calibration), so it is
+    removed before the mode sign is applied: heating uses ``raw - offset``
+    and cooling ``-(raw - offset)``. This keeps the same physical bias
+    correction in both modes instead of subtracting it twice in cooling.
+    Defrost keeps the heating sign and is therefore negative. Without a
+    known mode the bias-corrected magnitude is used as a safe fallback.
+    """
+    leaving = _register_measurement(coordinator, REGISTER_LEAVING_WATER_TEMP)
+    returning = _register_measurement(coordinator, REGISTER_RETURN_WATER_TEMP)
+    mode = detect_operation_mode(coordinator)
+
+    if leaving is None or returning is None:
+        return None, None, mode
+
+    raw_delta_t = leaving - returning
+    offset = _entry_float(entry, CONF_DELTA_T_OFFSET, DEFAULT_DELTA_T_OFFSET)
+
+    if mode == MODE_COOLING:
+        # raw = leaving - return, so the cooling delta is -(raw - offset).
+        corrected = -raw_delta_t + offset
+    elif mode == MODE_HEATING:
+        corrected = raw_delta_t - offset
+    else:
+        corrected = max(abs(raw_delta_t) - offset, 0.0)
+
+    return round(corrected, 2), round(raw_delta_t, 2), mode
+
+
+def calculate_buh_power(coordinator, entry) -> dict:
+    """Return the BUH electrical power and how it was determined.
+
+    A configured power sensor wins (measured). Otherwise the active backup
+    heater relays (``discrete_2`` … ``discrete_7``) are multiplied by the
+    configured stage powers (estimated). If an active relay has no
+    configured power, the result is unknown instead of a partial sum.
+    """
+    active_relays = [
+        register
+        for register in REGISTER_BUH_RELAYS
+        if _register_measurement(coordinator, register) == 1
+    ]
+    result = {
+        "watts": None,
+        "source": "not_configured",
+        "estimated": False,
+        "active_relays": active_relays,
+    }
+
+    sensor_id = entry_value(entry, CONF_BUH_POWER_SENSOR)
+    sensor_id = sensor_id.strip() if isinstance(sensor_id, str) else ""
+    if sensor_id:
+        watts = _power_sensor_watts(coordinator, sensor_id, "BUH power sensor")
+        result["watts"] = watts
+        result["source"] = "power_sensor" if watts is not None else "unavailable"
+        return result
+
+    relay_states = [
+        _register_measurement(coordinator, register) for register in REGISTER_BUH_RELAYS
+    ]
+    if any(state is None for state in relay_states):
+        result["source"] = "unavailable"
+        return result
+
+    stage_powers = [
+        _entry_float(entry, key, DEFAULT_BUH_STAGE_POWER)
+        for key in BUH_STAGE_POWER_KEYS
+    ]
+    if not active_relays:
+        result["watts"] = 0.0
+        result["source"] = (
+            "stage_power"
+            if any(power > 0 for power in stage_powers)
+            else "not_configured"
+        )
+        return result
+
+    active_stages = [
+        stage_powers[index]
+        for index, register in enumerate(REGISTER_BUH_RELAYS)
+        if register in active_relays
+    ]
+    if any(power <= 0 for power in active_stages):
+        result["source"] = "stage_power_incomplete"
+        result["estimated"] = True
+        return result
+
+    result["watts"] = round(sum(active_stages) * 1000, 2)
+    result["source"] = "stage_power"
+    result["estimated"] = True
+    return result
+
+
+def calculate_bsh_power(coordinator, entry) -> dict:
+    """Return the BSH (DHW tank booster) electrical power and its source.
+
+    BSH is monitored separately from the space-heating/system CoP because
+    the water-side measurement does not represent DHW tank heat reliably.
+    """
+    sensor_id = entry_value(entry, CONF_BSH_POWER_SENSOR)
+    sensor_id = sensor_id.strip() if isinstance(sensor_id, str) else ""
+    if sensor_id:
+        watts = _power_sensor_watts(coordinator, sensor_id, "BSH power sensor")
+        return {
+            "watts": watts,
+            "source": "power_sensor" if watts is not None else "unavailable",
+            "estimated": False,
+        }
+
+    running = _register_measurement(coordinator, REGISTER_BSH_RUN)
+    if running is None:
+        running = _register_measurement(coordinator, REGISTER_BSH_RUN_STATUS)
+    if running is None:
+        return {"watts": None, "source": "unavailable", "estimated": False}
+
+    if running != 1:
+        return {"watts": 0.0, "source": "not_running", "estimated": False}
+
+    configured = _entry_float(entry, CONF_BSH_POWER, DEFAULT_BSH_POWER)
+    if configured <= 0:
+        return {"watts": None, "source": "not_configured", "estimated": False}
+
+    return {
+        "watts": round(configured * 1000, 2),
+        "source": "configured_power",
+        "estimated": True,
+    }
+
+
+def _legacy_electric_power_watts(coordinator, entry) -> float | None:
+    """Electrical power used by the legacy CoP sensor, unchanged."""
+    external = _external_electric_power_watts(coordinator, entry)
+    if external is not None:
+        return external
+
+    power_raw = _register_measurement(coordinator, REGISTER_HEAT_PUMP_POWER)
+    if power_raw is None:
+        return None
+    return power_raw * 1000
+
+
+def calculate_electrical_power(coordinator, entry) -> dict:
+    """Return the electrical power breakdown used by system/compressor CoP."""
+    external = _external_electric_power_watts(coordinator, entry)
+    input_51 = _register_measurement(coordinator, REGISTER_HEAT_PUMP_POWER)
+    input_51_watts = input_51 * 1000 if input_51 is not None else None
+
+    buh = calculate_buh_power(coordinator, entry)
+    buh_watts = buh["watts"]
+
+    total = None
+    compressor = None
+    source = None
+    buh_included_in_meter = False
+
+    if external is not None:
+        scope = entry_value(
+            entry,
+            CONF_ELECTRIC_POWER_SENSOR_SCOPE,
+            DEFAULT_ELECTRIC_POWER_SENSOR_SCOPE,
+        )
+        source = "external"
+        if scope == SCOPE_COMPRESSOR:
+            compressor = external
+            total = external + buh_watts if buh_watts is not None else None
+        else:
+            total = external
+            buh_included_in_meter = True
+            compressor = (
+                max(external - buh_watts, 0.0) if buh_watts is not None else None
+            )
+    elif input_51_watts is not None:
+        scope = entry_value(entry, CONF_INPUT_51_SCOPE, DEFAULT_INPUT_51_SCOPE)
+        source = REGISTER_HEAT_PUMP_POWER
+        if scope == SCOPE_COMPRESSOR:
+            compressor = input_51_watts
+            total = input_51_watts + buh_watts if buh_watts is not None else None
+        else:
+            total = input_51_watts
+            buh_included_in_meter = True
+            compressor = (
+                max(input_51_watts - buh_watts, 0.0) if buh_watts is not None else None
+            )
+
+    inconsistent = False
+    if total is not None and buh_watts is not None and buh_watts > total:
+        compressor = 0.0
+        inconsistent = True
+
+    return {
+        "total": total,
+        "compressor": compressor,
+        "buh": buh_watts,
+        "buh_source": buh["source"],
+        "buh_estimated": buh["estimated"],
+        "source": source,
+        "buh_included_in_meter": buh_included_in_meter,
+        "inconsistent": inconsistent,
+    }
+
+
+def _calculate_cop(heat_power, electric_power) -> float | None:
+    """CoP gate shared by all CoP sensors."""
     if (
-        flow is None
-        or temp_vl is None
-        or temp_rl is None
-        or is_unavailable_value(flow)
-        or is_unavailable_value(temp_vl)
-        or is_unavailable_value(temp_rl)
+        heat_power is None
+        or electric_power is None
+        or electric_power < 150
+        or heat_power <= 0
     ):
+        return None
+    return round(heat_power / electric_power, 2)
+
+
+def calculate_thermal_heat_output(coordinator, entry=None):
+    """Berechnet die thermische Leistung in W, oder None wenn Daten fehlen.
+
+    Uses the signed, offset-corrected Delta-T from
+    :func:`calculate_corrected_delta_t`. Missing registers (unavailable)
+    must never be treated as 0: a real 0 L/min or 0 °C is a valid reading,
+    missing data has to yield unknown.
+    """
+    flow = _register_measurement(coordinator, REGISTER_FLOW_RATE)
+    corrected_delta_t, _, _ = calculate_corrected_delta_t(coordinator, entry)
+
+    if flow is None or corrected_delta_t is None:
         _LOGGER.debug(
-            "thermal_heat_output unavailable: flow=%s vl=%s rl=%s",
+            "thermal_heat_output unavailable: flow=%s delta_t=%s",
             flow,
-            temp_vl,
-            temp_rl,
+            corrected_delta_t,
         )
         return None
 
-    delta_t = temp_vl - temp_rl
-    # Use absolute value to correctly calculate thermal power in both heating
-    # (vl > rl) and cooling (vl < rl) mode
-    thermal_heat_output = (
-        flow * abs(delta_t) * 70
-    )  # Berechnung thermische Leistung in W
-    _LOGGER.debug(f"flow: {flow} L/min")
-    _LOGGER.debug(f"delta_t: {delta_t} °C")
-    _LOGGER.debug(f"thermal_heat_output: {thermal_heat_output} W")
+    thermal_heat_output = flow * corrected_delta_t * WATER_HEAT_FACTOR_W_PER_LPM_K
+    _LOGGER.debug(
+        "thermal_heat_output: flow=%s L/min delta_t=%s °C -> %s W",
+        flow,
+        corrected_delta_t,
+        thermal_heat_output,
+    )
     return round(thermal_heat_output, 2)
+
+
+def calculate_total_thermal_heat_output(coordinator, entry) -> float | None:
+    """Compressor thermal output plus BUH heat (resistive, efficiency 1.0)."""
+    compressor = calculate_thermal_heat_output(coordinator, entry)
+    buh = calculate_buh_power(coordinator, entry)["watts"]
+    if compressor is None or buh is None:
+        return None
+    return round(compressor + buh, 2)
+
+
+def calculate_buh_thermal_heat_output(coordinator, entry) -> float | None:
+    """BUH heat: electrical power times a fixed efficiency of 1.0."""
+    return calculate_buh_power(coordinator, entry)["watts"]
+
+
+def calculate_bsh_thermal_heat_output(coordinator, entry) -> float | None:
+    """BSH heat: electrical power times a fixed efficiency of 1.0."""
+    return calculate_bsh_power(coordinator, entry)["watts"]
 
 
 class ThermalHeatOutput(
@@ -550,7 +919,7 @@ class ThermalHeatOutput(
 
     def _calculate_thermal_heat_output(self):
         """Berechnet die thermische Leistung in W."""
-        return calculate_thermal_heat_output(self.coordinator)
+        return calculate_thermal_heat_output(self.coordinator, self._entry)
 
     @property
     def native_value(self):
@@ -589,7 +958,7 @@ class CalculatedCoPSensor(
 
     def _calculate_thermal_heat_output(self):
         """Berechnet die thermische Leistung in W."""
-        return calculate_thermal_heat_output(self.coordinator)
+        return calculate_thermal_heat_output(self.coordinator, self._entry)
 
     @property
     def native_value(self):
@@ -597,33 +966,205 @@ class CalculatedCoPSensor(
         # Heizleistung aus der gleichen Berechnung wie ThermalHeatOutput
         heat_power = self._calculate_thermal_heat_output()  # in W
 
-        # Elektrische Leistung (externer Sensor in W, sonst Modbus-Fallback)
-        electric_power = _external_electric_power_watts(self.coordinator, self._entry)
+        # Legacy electrical basis: external sensor if configured, else
+        # input_51 exactly as before. Scope options do not affect this sensor.
+        electric_power = _legacy_electric_power_watts(self.coordinator, self._entry)
 
-        if electric_power is None:
-            # Modbus - value is already scaled by data_manager
-            from ..core.const import REGISTER_HEAT_PUMP_POWER
+        return _calculate_cop(heat_power, electric_power)
 
-            power_data = self.coordinator.data.get(REGISTER_HEAT_PUMP_POWER, {})
-            power_raw = get_register_value(power_data)  # in kW
-            if power_raw is None or is_unavailable_value(power_raw):
-                electric_power = None
-            else:
-                # Convert kW to W for consistent calculation
-                electric_power = power_raw * 1000
 
-        if (
-            electric_power is not None
-            and heat_power is not None
-            and electric_power >= 150
-            and heat_power > 0
-        ):
-            # Beide Leistungen in W, direkte Berechnung
-            # Minimum power threshold of 150 W ensures pump is actively running
-            cop = heat_power / electric_power
-            return round(cop, 2)
-        else:
-            return None
+class CalculatedSensorBase(
+    RegisterVersionDeviceInfoMixin, CoordinatorEntity, SensorEntity
+):
+    """Common boilerplate for the calculated thermal/electrical sensors."""
+
+    _attr_has_entity_name = True
+    _attr_log_when_unavailable = False
+
+    def __init__(
+        self,
+        coordinator,
+        entry,
+        unique_id,
+        unit,
+        device_class,
+        entity_category=None,
+        device_info=None,
+        translation_key=None,
+    ):
+        super().__init__(coordinator)
+        self._entry = entry
+        self._attr_unique_id = unique_id
+        self._attr_native_unit_of_measurement = unit
+        self._attr_device_class = device_class
+        self._attr_state_class = SensorStateClass.MEASUREMENT
+        self._attr_device_info = device_info or CALCULATED_DEVICE_INFO
+        self._attr_entity_category = entity_category
+        self._attr_translation_key = translation_key
+
+
+class TotalThermalHeatOutput(CalculatedSensorBase):
+    """Calculated sensor for compressor + BUH thermal output."""
+
+    @property
+    def native_value(self):
+        return calculate_total_thermal_heat_output(self.coordinator, self._entry)
+
+    @property
+    def extra_state_attributes(self):
+        compressor = calculate_thermal_heat_output(self.coordinator, self._entry)
+        buh = calculate_buh_power(self.coordinator, self._entry)
+        corrected_delta_t, _, mode = calculate_corrected_delta_t(
+            self.coordinator, self._entry
+        )
+        return {
+            "compressor_w": compressor,
+            "buh_w": buh["watts"],
+            "buh_source": buh["source"],
+            "buh_estimated": buh["estimated"],
+            "delta_t": corrected_delta_t,
+            "operation_mode": mode,
+            "delta_t_offset": _entry_float(
+                self._entry, CONF_DELTA_T_OFFSET, DEFAULT_DELTA_T_OFFSET
+            ),
+            "buh_water_side_w": _buh_water_side_watts(self.coordinator),
+        }
+
+
+class BuhThermalHeatOutput(CalculatedSensorBase):
+    """Calculated sensor for BUH thermal output."""
+
+    @property
+    def native_value(self):
+        return calculate_buh_thermal_heat_output(self.coordinator, self._entry)
+
+    @property
+    def extra_state_attributes(self):
+        buh = calculate_buh_power(self.coordinator, self._entry)
+        return {
+            "source": buh["source"],
+            "estimated": buh["estimated"],
+            "active_relays": buh["active_relays"],
+        }
+
+
+class BshThermalHeatOutput(CalculatedSensorBase):
+    """Calculated sensor for BSH (DHW tank booster) thermal output."""
+
+    @property
+    def native_value(self):
+        return calculate_bsh_thermal_heat_output(self.coordinator, self._entry)
+
+    @property
+    def extra_state_attributes(self):
+        bsh = calculate_bsh_power(self.coordinator, self._entry)
+        return {"source": bsh["source"], "estimated": bsh["estimated"]}
+
+
+class ElectricalPowerSensor(CalculatedSensorBase):
+    """Calculated electrical power sensor with a configurable breakdown role."""
+
+    def __init__(self, *args, role, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._role = role
+
+    def _breakdown(self):
+        return calculate_electrical_power(self.coordinator, self._entry)
+
+    @property
+    def native_value(self):
+        if self._role == "bsh":
+            return calculate_bsh_power(self.coordinator, self._entry)["watts"]
+        return self._breakdown().get(self._role)
+
+    @property
+    def extra_state_attributes(self):
+        if self._role == "bsh":
+            bsh = calculate_bsh_power(self.coordinator, self._entry)
+            return {"source": bsh["source"], "estimated": bsh["estimated"]}
+        breakdown = self._breakdown()
+        return {
+            "source": breakdown["source"],
+            "buh_included_in_meter": breakdown["buh_included_in_meter"],
+            "compressor_w": breakdown["compressor"],
+            "buh_w": breakdown["buh"],
+            "buh_source": breakdown["buh_source"],
+            "buh_estimated": breakdown["buh_estimated"],
+            "inconsistent": breakdown["inconsistent"],
+        }
+
+
+class SystemCoPSensor(CalculatedSensorBase):
+    """Calculated system CoP: total thermal / total electrical."""
+
+    @property
+    def native_value(self):
+        thermal = calculate_total_thermal_heat_output(self.coordinator, self._entry)
+        electrical = calculate_electrical_power(self.coordinator, self._entry)
+        return _calculate_cop(thermal, electrical["total"])
+
+    @property
+    def extra_state_attributes(self):
+        thermal = calculate_total_thermal_heat_output(self.coordinator, self._entry)
+        electrical = calculate_electrical_power(self.coordinator, self._entry)
+        compressor_thermal = calculate_thermal_heat_output(
+            self.coordinator, self._entry
+        )
+        compressor_cop = _calculate_cop(compressor_thermal, electrical["compressor"])
+        total = electrical["total"]
+        return {
+            "thermal_total_w": thermal,
+            "electrical_total_w": total,
+            "thermal_compressor_w": compressor_thermal,
+            "compressor_w": electrical["compressor"],
+            "cop_compressor": compressor_cop,
+            "buh_w": electrical["buh"],
+            "buh_share": (
+                round(electrical["buh"] / total, 3)
+                if total and electrical["buh"] is not None
+                else None
+            ),
+            "source": electrical["source"],
+            "buh_included_in_meter": electrical["buh_included_in_meter"],
+            "inconsistent": electrical["inconsistent"],
+        }
+
+
+class CompressorCoPSensor(CalculatedSensorBase):
+    """Calculated compressor CoP: compressor thermal / compressor electrical."""
+
+    @property
+    def native_value(self):
+        thermal = calculate_thermal_heat_output(self.coordinator, self._entry)
+        electrical = calculate_electrical_power(self.coordinator, self._entry)
+        return _calculate_cop(thermal, electrical["compressor"])
+
+    @property
+    def extra_state_attributes(self):
+        thermal = calculate_thermal_heat_output(self.coordinator, self._entry)
+        electrical = calculate_electrical_power(self.coordinator, self._entry)
+        return {
+            "thermal_w": thermal,
+            "electrical_w": electrical["compressor"],
+            "total_w": electrical["total"],
+            "buh_w": electrical["buh"],
+            "source": electrical["source"],
+            "inconsistent": electrical["inconsistent"],
+        }
+
+
+def _buh_water_side_watts(coordinator) -> float | None:
+    """Diagnostic water-side BUH heat from ``input_41 - input_40``.
+
+    Only exposed as an attribute and never added to the total, because the
+    BUH-side temperature sensors are known to read high.
+    """
+    flow = _register_measurement(coordinator, REGISTER_FLOW_RATE)
+    before = _register_measurement(coordinator, REGISTER_LEAVING_WATER_TEMP)
+    after = _register_measurement(coordinator, REGISTER_LEAVING_WATER_TEMP_BUH)
+    if flow is None or before is None or after is None:
+        return None
+    return round(flow * (after - before) * WATER_HEAT_FACTOR_W_PER_LPM_K, 2)
 
 
 class LastTriggeredSensor(
@@ -798,44 +1339,21 @@ class DeltaTSensor(RegisterVersionDeviceInfoMixin, CoordinatorEntity, SensorEnti
 
     @property
     def native_value(self):
-        """Calculate the temperature difference between flow and return."""
-        from ..core.const import (
-            REGISTER_LEAVING_WATER_TEMP,
-            REGISTER_RETURN_WATER_TEMP,
-        )
+        """Calculate the signed, offset-corrected temperature difference."""
+        corrected, _, _ = calculate_corrected_delta_t(self.coordinator, self._entry)
+        return corrected
 
-        # Vorlauftemperatur (Leaving water temperature PHE) - already scaled
-        flow_temp_data = self.coordinator.data.get(REGISTER_LEAVING_WATER_TEMP, {})
-        flow_temp = get_register_value(flow_temp_data)  # °C
-
-        # Rücklauftemperatur (Return water temperature) - already scaled
-        return_temp_data = self.coordinator.data.get(REGISTER_RETURN_WATER_TEMP, {})
-        return_temp = get_register_value(return_temp_data)  # °C
-
-        if flow_temp is None or return_temp is None:
-            # Fehlende Messwerte dürfen kein Delta-T von 0 °C vortäuschen.
-            _LOGGER.debug(
-                "Delta-T unavailable: flow_temp=%s return_temp=%s",
-                flow_temp,
-                return_temp,
-            )
-            return None
-
-        if is_unavailable_value(flow_temp) or is_unavailable_value(return_temp):
-            # Spezialwerte (32765/32766/32767) sind keine Messwerte und
-            # dürfen nicht in die Differenz einfließen.
-            _LOGGER.debug(
-                "Delta-T unavailable (special register value): "
-                "flow_temp=%s return_temp=%s",
-                flow_temp,
-                return_temp,
-            )
-            return None
-
-        # Delta-T berechnen und auf 2 Nachkommastellen runden
-        _LOGGER.debug(f"Delta-T: {flow_temp} - {return_temp}")
-        delta_t = flow_temp - return_temp
-        return round(delta_t, 2)
+    @property
+    def extra_state_attributes(self):
+        """Expose the raw Delta-T and mode used for the sign correction."""
+        _, raw, mode = calculate_corrected_delta_t(self.coordinator, self._entry)
+        return {
+            "raw_delta_t": raw,
+            "operation_mode": mode,
+            "delta_t_offset": _entry_float(
+                self._entry, CONF_DELTA_T_OFFSET, DEFAULT_DELTA_T_OFFSET
+            ),
+        }
 
 
 class AbnormalityDecodedSensor(

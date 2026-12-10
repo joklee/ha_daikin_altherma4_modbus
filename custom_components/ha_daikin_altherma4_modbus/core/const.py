@@ -15,8 +15,14 @@ DOMAIN = "ha_daikin_altherma4_modbus"
 DEFAULT_PORT = 502
 
 # Configuration constants
+CONF_BSH_POWER = "bsh_power"
+CONF_BSH_POWER_SENSOR = "bsh_power_sensor"
+CONF_BUH_POWER_SENSOR = "buh_power_sensor"
+CONF_DELTA_T_OFFSET = "delta_t_offset"
 CONF_DEMO_MODE = "demo_mode"
 CONF_ELECTRIC_POWER_SENSOR = "electric_power_sensor"
+CONF_ELECTRIC_POWER_SENSOR_SCOPE = "electric_power_sensor_scope"
+CONF_INPUT_51_SCOPE = "input_51_scope"
 CONF_READ_ONLY = "read_only"
 CONF_HA = "ha"
 CONF_INTEGRATION = "integration"
@@ -28,6 +34,20 @@ CONF_SLOW_SCAN_INTERVAL = "slow_scan_interval"
 CONF_UNIT = "unit"
 CONF_UNIT_ID = "unit_id"
 DEFAULT_UNIT_ID = 1  # Daikin Altherma 4 over a direct TCP link is unit 1
+
+# Thermal / electrical performance options (issues #127, #113, FR-04)
+SCOPE_COMPRESSOR = "compressor"
+SCOPE_TOTAL = "total"
+ELECTRIC_POWER_SCOPES = (SCOPE_COMPRESSOR, SCOPE_TOTAL)
+
+DEFAULT_DELTA_T_OFFSET = 0.0
+DEFAULT_ELECTRIC_POWER_SENSOR_SCOPE = SCOPE_TOTAL
+DEFAULT_INPUT_51_SCOPE = SCOPE_TOTAL
+DEFAULT_BUH_STAGE_POWER = 0.0
+DEFAULT_BSH_POWER = 0.0
+
+# BUH relays K800-K805 map to discrete_2 ... discrete_7.
+BUH_STAGE_POWER_KEYS = tuple(f"buh_stage_power_{index}" for index in range(1, 7))
 
 SLOW_SCAN_INTERVAL = 30
 NORMAL_SCAN_INTERVAL = 5
@@ -87,9 +107,36 @@ REGISTER_DHW_BOOSTER_TEMP = "input_43"  # DHW temperature
 
 # Register constants for thermal heat output calculation
 REGISTER_FLOW_RATE = "input_49"  # Flow rate in L/min
-REGISTER_LEAVING_WATER_TEMP = "input_40"  # Leaving water temperature PHE
+REGISTER_LEAVING_WATER_TEMP = "input_40"  # Daikin "Leaving water temp. PHE" (R1T)
+REGISTER_LEAVING_WATER_TEMP_BUH = "input_41"  # Leaving water temperature BUH
 REGISTER_RETURN_WATER_TEMP = "input_42"  # Return water temperature
 REGISTER_HEAT_PUMP_POWER = "input_51"  # Heat pump power consumption
+
+# Volumetric heat factor for water, rho * cp / 60 in W per (L/min * K).
+# ~70.0 around 5-8 °C, ~69.1 at 40 °C and ~68.9 at 45-50 °C. Using a single
+# 70 is within flow-sensor accuracy in normal operation. Glycol mixtures and
+# large temperature excursions lower the true factor, so keep this in mind
+# when interpreting thermal output.
+WATER_HEAT_FACTOR_W_PER_LPM_K = 70.0
+
+# Operation-state registers used for signed Delta-T and heater detection
+REGISTER_DEFROST_ACTIVE = "input_35"  # Defrost/restart
+REGISTER_THREE_WAY_VALVE = "input_37"  # 3-way valve: 0 heating, 1 DHW
+REGISTER_BSH_RUN = "discrete_8"  # Booster heater (DHW tank element)
+REGISTER_BSH_RUN_STATUS = "input_32"  # Booster heater run (fallback)
+
+# BUH relays K800-K805 (backup heater stages).
+# The K800 -> discrete_2 ... K805 -> discrete_7 assignment is inferred from
+# the register order in the Daikin register list. Verify the stage-to-relay
+# mapping against the unit's wiring/documentation before relying on it.
+REGISTER_BUH_RELAYS = (
+    "discrete_2",
+    "discrete_3",
+    "discrete_4",
+    "discrete_5",
+    "discrete_6",
+    "discrete_7",
+)
 
 # Fan mode constants (quiet mode)
 FAN_OFF = "OFF"
