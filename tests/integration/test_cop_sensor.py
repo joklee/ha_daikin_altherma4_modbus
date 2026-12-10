@@ -280,6 +280,7 @@ def _load_sensor_module(monkeypatch):
         f"buh_stage_power_{index}" for index in range(1, 7)
     )
     const_module.SPECIAL_REGISTER_NOT_SUPPORTED = 32767
+    const_module.WATER_HEAT_FACTOR_W_PER_LPM_K = 70.0
     const_module.SPECIAL_REGISTER_NOT_AVAILABLE = 32766
     const_module.SPECIAL_REGISTER_WAITING = 32765
     const_module.SPECIAL_REGISTER_VALUES = frozenset({32765, 32766, 32767})
@@ -1263,6 +1264,23 @@ def test_delta_t_offset_is_subtracted_and_exposed(monkeypatch):
     attributes = sensor.extra_state_attributes
     assert attributes["raw_delta_t"] == 5.0
     assert attributes["delta_t_offset"] == 1.5
+
+
+def test_delta_t_offset_in_cooling_removes_raw_bias_once(monkeypatch):
+    """The offset is a bias on raw input_40 - input_42, not on the cooling sign."""
+    sensor_module = _load_sensor_module(monkeypatch)
+    sensor = _delta_t_sensor(
+        sensor_module,
+        {
+            "input_40": {"value": 7.0},
+            "input_42": {"value": 12.0},
+            "input_38": {"value": 2},
+        },
+        options={"delta_t_offset": 0.5},
+    )
+    # raw = -5.0; corrected cooling delta = -(raw - 0.5) = 5.5, not 4.5.
+    assert sensor.native_value == 5.5
+    assert sensor.extra_state_attributes["raw_delta_t"] == -5.0
 
 
 def test_delta_t_offset_never_produces_negative_unknown_mode(monkeypatch):

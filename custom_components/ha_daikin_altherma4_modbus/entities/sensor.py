@@ -45,6 +45,7 @@ from ..core.const import (
     REGISTER_THREE_WAY_VALVE,
     SCOPE_COMPRESSOR,
     SPECIAL_REGISTER_NOT_SUPPORTED,
+    WATER_HEAT_FACTOR_W_PER_LPM_K,
 )
 from ..core.register_constants import (
     CALCULATED_DEVICE_INFO,
@@ -625,10 +626,13 @@ def detect_operation_mode(coordinator) -> str:
 def calculate_corrected_delta_t(coordinator, entry=None):
     """Return ``(corrected_delta_t, raw_delta_t, operation_mode)``.
 
-    Heating uses ``leaving - return`` and cooling ``return - leaving`` so
-    the result stays positive during normal operation and negative during
-    defrost. The configured offset is subtracted. Without a known mode the
-    absolute value (minus offset) is used as a safe fallback.
+    The raw value is ``leaving - return``. The configured offset is a bias
+    correction for that raw difference (sensor calibration), so it is
+    removed before the mode sign is applied: heating uses ``raw - offset``
+    and cooling ``-(raw - offset)``. This keeps the same physical bias
+    correction in both modes instead of subtracting it twice in cooling.
+    Defrost keeps the heating sign and is therefore negative. Without a
+    known mode the bias-corrected magnitude is used as a safe fallback.
     """
     leaving = _register_measurement(coordinator, REGISTER_LEAVING_WATER_TEMP)
     returning = _register_measurement(coordinator, REGISTER_RETURN_WATER_TEMP)
@@ -641,7 +645,8 @@ def calculate_corrected_delta_t(coordinator, entry=None):
     offset = _entry_float(entry, CONF_DELTA_T_OFFSET, DEFAULT_DELTA_T_OFFSET)
 
     if mode == MODE_COOLING:
-        corrected = -raw_delta_t - offset
+        # raw = leaving - return, so the cooling delta is -(raw - offset).
+        corrected = -raw_delta_t + offset
     elif mode == MODE_HEATING:
         corrected = raw_delta_t - offset
     else:
@@ -853,7 +858,7 @@ def calculate_thermal_heat_output(coordinator, entry=None):
         )
         return None
 
-    thermal_heat_output = flow * corrected_delta_t * 70
+    thermal_heat_output = flow * corrected_delta_t * WATER_HEAT_FACTOR_W_PER_LPM_K
     _LOGGER.debug(
         "thermal_heat_output: flow=%s L/min delta_t=%s °C -> %s W",
         flow,
@@ -1159,7 +1164,7 @@ def _buh_water_side_watts(coordinator) -> float | None:
     after = _register_measurement(coordinator, REGISTER_LEAVING_WATER_TEMP_BUH)
     if flow is None or before is None or after is None:
         return None
-    return round(flow * (after - before) * 70, 2)
+    return round(flow * (after - before) * WATER_HEAT_FACTOR_W_PER_LPM_K, 2)
 
 
 class LastTriggeredSensor(
