@@ -150,9 +150,9 @@ If you want to test the integration without a physical heat pump connected:
 | **Electric Power Sensor** | Entity ID of an external power sensor for CoP calculation | – |
 | **Electric Power Sensor Scope** | `total` if the meter includes the backup heater, `compressor` if it measures only the compressor/outdoor unit | `total` |
 | **input_51 Scope** | `total` if the Modbus power register already includes the backup heater, otherwise `compressor` | `total` |
-| **Delta-T Offset** | Constant offset in K subtracted from Delta-T for sensor calibration | `0.0` |
+| **Delta-T Offset** | Constant bias correction in K for raw `input_40 − input_42` (sensor calibration) | `0.0` |
 | **BUH Power Sensor** | Optional measured backup-heater electrical power (W or kW) | – |
-| **BUH Stage 1…6 Power** | Nominal kW of backup-heater relays K800…K805, used as an estimate when no sensor is configured | `0.0` |
+| **BUH Stage 1…6 Power** | Nominal kW of backup-heater relays K800…K805, used as an estimate when no sensor is configured (mapping inferred from register order) | `0.0` |
 | **BSH Power Sensor** | Optional measured DHW tank booster electrical power (W or kW) | – |
 | **BSH Power** | Nominal kW of the DHW tank booster, used when no sensor is configured | `0.0` |
 | **Demo Mode** | Use simulated mock data and skip the connection test (for testing without hardware) | `false` |
@@ -196,30 +196,46 @@ double-counting.
 **Signed Delta-T and offset**
 
 ```text
-heating:  ΔT = input_40 − input_42
-cooling:  ΔT = input_42 − input_40
+raw       = input_40 − input_42
+heating:  ΔT = raw − offset
+cooling:  ΔT = −(raw − offset) = −raw + offset
 defrost:  negative ΔT (heating sign kept via input_35)
-unknown:  ΔT = max(|input_40 − input_42| − offset, 0)
+unknown:  ΔT = max(|raw| − offset, 0)
 ```
 
-`input_40` (leaving water PHE) remains the basis; `input_74` is not used.
-The configured **Delta-T Offset** is subtracted from the signed value. The
-Delta-T sensor shows the corrected value and exposes `raw_delta_t`,
-`operation_mode` and `delta_t_offset` as attributes. A defrost cycle can
-therefore produce negative compressor thermal output and an unknown CoP.
+`input_40` is Daikin's "Leaving water temp. PHE" (R1T). It is measured
+indoors before the BUH; `input_74` (R10T, PHE outlet in the outdoor unit) is
+not used. The **Delta-T Offset** is a constant bias correction for
+`input_40 − input_42`, removed before the mode sign is applied, so the same
+physical sensor bias is corrected in heating and cooling instead of being
+subtracted twice in cooling. Determine it pump-only in maintenance mode at a
+typical return temperature of your system (for example ~40 °C); the bias can
+differ per unit and may depend on water temperature. The Delta-T sensor shows
+the corrected value and exposes `raw_delta_t`, `operation_mode` and
+`delta_t_offset`. A defrost cycle produces a negative ΔT, and therefore
+negative compressor thermal output and an unknown compressor CoP.
 
 **Thermal output**
 
 ```text
-P_th_compressor = flow × ΔT_corrected × 70
+P_th_compressor = flow × ΔT_corrected × K_water
 P_th_BUH        = P_el_BUH × 1.0        # resistive heater
 P_th_total      = P_th_compressor + P_th_BUH
 ```
 
-Because `input_40` is measured before the BUH, the compressor path never
-contains BUH heat. The water-side BUH difference (`input_41 − input_40`) is
-exposed only as the diagnostic attribute `buh_water_side_w`; it is not added
-to the total because those sensors are known to read high.
+`K_water` is `WATER_HEAT_FACTOR_W_PER_LPM_K = 70 W/(L/min·K)`, approximately
+ρ·cp/60 for water. It is slightly lower at higher water temperatures, and
+glycol mixtures lower it further; the fixed value is within typical flow
+sensor accuracy.
+
+Because `input_40` is measured before the BUH, BUH heat is not counted twice
+in principle. On some units the `input_40` sensor sits in the BUH housing and
+reads slightly high while the BUH runs, so compressor heat can be
+overestimated by a few hundred watts whenever the BUH is active. The
+water-side BUH difference (`input_41 − input_40`) is exposed only as the
+diagnostic attribute `buh_water_side_w`; it is not added to the total. Both
+R1T and R2T can read well above the electrical BUH power while the heater
+runs, so treat that attribute as diagnostic only.
 
 **Electrical power**
 
@@ -246,24 +262,31 @@ measured total, compressor power is clamped to 0 and the sensor reports
 
 The stage powers default to `0.0`. With that default an active BUH reports
 `unknown` instead of guessing. Configure each stage to enable the estimate,
-for example `buh_stage_power_1…6 = 1 / 2 / 3 / 1 / 2 / 0` kW. The BSH (DHW
-tank booster) is handled the same way: a `bsh_power_sensor` is measured,
-otherwise `discrete_8`/`input_32` plus the configured `bsh_power` gives an
-estimate. `P_th_BSH` and `P_el_BSH` are exposed separately and never added to
-the space-heating total or system CoP.
+for example `buh_stage_power_1…6 = 1 / 2 / 3 / 1 / 2 / 0` kW. The
+K800→`discrete_2` … K805→`discrete_7` assignment is inferred from the
+register order; verify the stage-to-relay mapping against your unit's
+wiring/documentation. The BSH (DHW tank booster) is handled the same way: a
+`bsh_power_sensor` is measured, otherwise `discrete_8`/`input_32` plus the
+configured `bsh_power` gives an estimate. `P_th_BSH` and `P_el_BSH` are
+exposed separately and never added to the space-heating total or system CoP.
 
 **CoP sensors**
 
 ```text
-cop            = P_th_compressor / P_el_legacy      # legacy, unchanged
+cop            = P_th_compressor / P_el_legacy      # legacy formula
 cop_system     = P_th_total      / P_el_total
 cop_compressor = P_th_compressor / P_el_compressor
 ```
 
 `P_el_legacy` is the external sensor when configured, otherwise `input_51`,
-exactly as before, so existing history and automations keep their meaning.
-BSH is monitored separately and is not mixed into `cop_system`, because the
-water-side measurement does not represent DHW tank heat reliably.
+exactly as before, and all three formulas keep their meaning outside defrost.
+One visible change remains: the previous `abs()` counted heat extracted
+during defrost as positive, while the signed value is negative and the legacy
+`cop` becomes unknown there. After updating, integrated thermal energy from
+the legacy sensor will therefore be lower (about 12 % on a 9 kW unit with
+~8 defrosts per day); adjust automations and Energy Dashboard expectations
+accordingly. BSH is monitored separately and is not mixed into `cop_system`,
+because the water-side measurement does not represent DHW tank heat reliably.
 
 **No kWh sensors**
 
@@ -535,7 +558,7 @@ thermostats use their own DHW registers instead.
 
 | Sensor | Unit | Device Class | State Class | Description |
 |--------|------|-------------|------------|-------------|
-| Thermal Heat Output | W | power | measurement | Compressor heat: `Flow rate × ΔT_corrected × 70` (legacy sensor, compressor only) |
+| Thermal Heat Output | W | power | measurement | Compressor heat: `flow × ΔT_corrected × K_water` (`K_water = 70 W/(L/min·K)`; legacy sensor, compressor only, negative during defrost) |
 | Thermal Heat Output Total | W | power | measurement | Compressor + BUH heat |
 | Thermal Heat Output BUH | W | power | measurement | Backup-heater heat from measured/estimated electrical power |
 | Thermal Heat Output BSH | W | power | measurement | DHW tank-booster heat (monitored separately) |
