@@ -19,7 +19,7 @@ import pytest
 from homeassistant.components.climate.const import HVACAction
 from homeassistant.const import CONF_HOST, CONF_PORT, UnitOfTemperature
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_daikin_altherma4_modbus.core.const import (
     CONF_UNIT_ID,

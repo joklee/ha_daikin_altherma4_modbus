@@ -98,7 +98,7 @@ def _make_coordinator(hass, fail_cls):
     """Build a real DaikinAlthermaNormalCoordinator with a faked I/O boundary.
 
     ``hass`` is the real Home Assistant test instance provided by
-    ``pytest-homeassistant-custom-component``; constructing the real
+    ``pytest-homeassistant``; constructing the real
     ``DataUpdateCoordinator`` requires its frame helper to be set up.
     """
     data_manager = ModbusDataManager("192.0.2.1", 502, ModbusIO())

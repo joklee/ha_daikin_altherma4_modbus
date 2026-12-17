@@ -57,9 +57,6 @@ install-dev:
 install-test-env:
 	@echo "📦 Installing the HA 2026.11 test environment..."
 	pip install -r requirements-dev.txt
-	pip install --upgrade "homeassistant>=2026.11.0,<2026.12"
-	@echo "🩹 Patching the pytest harness for HA 2026.11 (httpx2 aliasing, logger helpers)..."
-	python scripts/patch_phacc_ha2026_11.py
 	pip install -e .
 
 # Testing

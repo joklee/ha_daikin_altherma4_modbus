@@ -5,7 +5,7 @@ session-level sys.path setup and auto-tags collected tests with the
 marker matching their directory.
 
 The test environment relies on the real installed Home Assistant
-distribution together with ``pytest-homeassistant-custom-component``
+distribution together with ``pytest-homeassistant``
 (see ``requirements-test.txt``).  The former global ``homeassistant``
 stub installation is intentionally NOT performed here so that tests
 exercise the real Home Assistant APIs.  Any test that needs module-level
@@ -51,9 +51,7 @@ def pytest_configure(config: pytest.Config) -> None:
             "Set up the HA 2026.11 test environment with:\n"
             "  make install-test-env\n"
             "or manually:\n"
-            "  pip install -r requirements-dev.txt\n"
-            '  pip install --upgrade "homeassistant>=2026.11.0,<2026.12"\n'
-            "  python scripts/patch_phacc_ha2026_11.py"
+            "  pip install -r requirements-dev.txt"
         )
 
 
