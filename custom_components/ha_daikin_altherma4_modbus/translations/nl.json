@@ -593,10 +593,10 @@
         "name": "Uitgaand water temperatuur Tank klep"
       },
       "input_76": {
-        "name": "SWW Hoogste temperatuur"
+        "name": "SWW bovenste temperatuur"
       },
       "input_77": {
-        "name": "SWW Laagste temperatuur"
+        "name": "SWW onderste temperatuur"
       },
       "input_78": {
         "name": "Remote controller kamer temperatuur (Secondair)"
