@@ -1,17 +1,8 @@
 # Test requirements for Daikin Altherma 4 Modbus integration
 #
-# The HA-backed test suite requires Home Assistant 2026.11+, but
-# pytest-homeassistant-custom-component still pins 2026.10.4. Use the full
-# development setup instead, which performs the required override + harness
-# patch:
-#
-#   make install-test-env
-#   # or: pip install -r requirements-dev.txt
-#   #     pip install --upgrade "homeassistant>=2026.11.0,<2026.12"
-#   #     python scripts/patch_phacc_ha2026_11.py
-#
-# Installing only this file leaves HA 2026.10.4 installed; pytest then stops
-# with setup instructions instead of failing with misleading API errors.
+# The HA-backed test suite requires Home Assistant 2026.11+.
+# pytest-homeassistant is the official pytest harness from Home Assistant
+# core; its version matches the Home Assistant version it tests against.
 
 # Core testing framework
 pytest>=7.0.0
@@ -21,15 +12,15 @@ pytest-mock>=3.10.0
 
 # Home Assistant integration test infrastructure (provides hass fixture,
 # MockConfigEntry, enable_custom_integrations, ...)
-# Note: pytest-homeassistant-custom-component pins a matching homeassistant
-# version as its own dependency; let pip resolve the consistent set.
-pytest-homeassistant-custom-component
+# Note: pytest-homeassistant pins a matching homeassistant version as its
+# own dependency; let pip resolve the consistent set.
+pytest-homeassistant==2026.11.3
 
 # Integration dependency mirroring manifest.json: the HA ``modbus``
 # component imports ``modbus_connection.tmodbus`` at load time, so the
 # [tmodbus] extra (tmodbus/serialx) must be present alongside [pymodbus];
 # without it the guarded imports in ``modbus/connection_manager.py``
-# degrade to None. See requirements-dev.txt for the HA 2026.11 override.
+# degrade to None. See requirements-dev.txt for the HA 2026.11 test environment.
 modbus-connection[pymodbus,tmodbus]>=4.10
 
 # Coverage reporting

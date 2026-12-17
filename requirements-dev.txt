@@ -2,24 +2,13 @@
 # Install with: pip install -r requirements-dev.txt
 #
 # The suite targets Home Assistant 2026.11 as minimum (see manifest.json).
-# pytest-homeassistant-custom-component 0.13.375 still pins Home Assistant
-# 2026.10.4, so the test environment MUST be overridden afterwards:
-#
-#   pip install -r requirements-dev.txt
-#   pip install --upgrade "homeassistant>=2026.11.0,<2026.12"
-#   python scripts/patch_phacc_ha2026_11.py
-#
-# The CI "pytest" jobs run exactly these three commands (see
-# .github/workflows/ci.yml, "Override Home Assistant for the pytest jobs").
-# Remove the override and the patch script once
-# pytest-homeassistant-custom-component ships a release bundled with Home
-# Assistant 2026.11.
+# pytest-homeassistant is the official pytest harness from Home Assistant
+# core; its version matches the Home Assistant version it tests against.
 
 # Home Assistant core + the pytest harness (for testing).
-# pytest-homeassistant-custom-component pins a matching homeassistant
-# version as its own dependency; let pip resolve the consistent set, then
-# override Home Assistant as described above.
-pytest-homeassistant-custom-component
+# pytest-homeassistant pins a matching homeassistant version as its own
+# dependency; let pip resolve the consistent set.
+pytest-homeassistant==2026.11.3
 
 # Integration dependencies (mirrors manifest.json requirements).
 # [pymodbus] provides the pymodbus stack, [tmodbus] provides ``tmodbus`` and
