@@ -157,6 +157,12 @@ REGISTER_THREE_WAY_VALVE = "input_37"  # 3-way valve: 0 heating, 1 DHW
 REGISTER_BSH_RUN = "discrete_8"  # Booster heater (DHW tank element)
 REGISTER_BSH_RUN_STATUS = "input_32"  # Booster heater run (fallback)
 
+# Compressor run status. ``input_31`` (Int16, 0/1) is primary,
+# ``discrete_11`` (bit) is the fallback. A confirmed 0 means the compressor
+# cannot deliver heat, so a missing flow/temperature reading must not hide
+# a valid BUH-only thermal output.
+REGISTER_COMPRESSOR_RUN_BIT = "discrete_11"
+
 # BUH relays K800-K805 (backup heater stages).
 # The K800 -> discrete_2 ... K805 -> discrete_7 assignment is inferred from
 # the register order in the Daikin register list. Verify the stage-to-relay

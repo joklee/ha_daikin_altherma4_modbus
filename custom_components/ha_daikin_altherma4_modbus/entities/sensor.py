@@ -1,4 +1,5 @@
 import logging
+import math
 from typing import ClassVar
 
 from homeassistant.components.sensor import (
@@ -34,6 +35,8 @@ from ..core.const import (
     REGISTER_BSH_RUN,
     REGISTER_BSH_RUN_STATUS,
     REGISTER_BUH_RELAYS,
+    REGISTER_COMPRESSOR,
+    REGISTER_COMPRESSOR_RUN_BIT,
     REGISTER_DEFROST_ACTIVE,
     REGISTER_FLOW_RATE,
     REGISTER_HEAT_PUMP_POWER,
@@ -546,6 +549,13 @@ def _power_sensor_watts(coordinator, entity_id, label) -> float | None:
     except (TypeError, ValueError):
         _LOGGER.warning("%s: Cannot convert %s to float", label, state.state)
         return None
+    if not math.isfinite(value) or value < 0:
+        _LOGGER.warning(
+            "%s: Ignoring non-finite or negative power value %s",
+            label,
+            state.state,
+        )
+        return None
     if unit == "kW":
         return value * 1000
     if unit is None or unit == "W":
@@ -598,10 +608,14 @@ MODE_UNKNOWN = "unknown"
 def detect_operation_mode(coordinator) -> str:
     """Resolve the effective operation mode for the Delta-T sign.
 
-    ``input_38`` is the primary signal. Defrost (``input_35``) and DHW
-    (``input_37``) keep the heating sign even when ``input_38`` briefly
-    reports no mode, and ``holding_3`` is the final fallback.
+    Defrost (``input_35``) is checked first: an active defrost always keeps
+    the heating sign, even when ``input_38`` briefly reports cooling.
+    ``input_38`` is the primary mode signal otherwise, DHW (``input_37``)
+    keeps the heating sign as well, and ``holding_3`` is the final fallback.
     """
+    if _register_measurement(coordinator, REGISTER_DEFROST_ACTIVE) == 1:
+        return MODE_HEATING
+
     operation_mode = _register_measurement(
         coordinator, REGISTER_ROOM_OPERATION_MODE_ACTUAL
     )
@@ -610,8 +624,6 @@ def detect_operation_mode(coordinator) -> str:
     if operation_mode == 1:
         return MODE_HEATING
 
-    if _register_measurement(coordinator, REGISTER_DEFROST_ACTIVE) == 1:
-        return MODE_HEATING
     if _register_measurement(coordinator, REGISTER_THREE_WAY_VALVE) == 1:
         return MODE_HEATING
 
@@ -868,9 +880,41 @@ def calculate_thermal_heat_output(coordinator, entry=None):
     return round(thermal_heat_output, 2)
 
 
+def _compressor_confirmed_off(coordinator) -> bool:
+    """True only when a compressor-run register is present and reads 0.
+
+    ``input_31`` is primary, ``discrete_11`` the fallback. Missing registers
+    return False: without a confirmed stop, absent flow/temperature data
+    must keep the thermal output unknown instead of guessing 0 W.
+    """
+    run = _register_measurement(coordinator, REGISTER_COMPRESSOR)
+    if run is None:
+        run = _register_measurement(coordinator, REGISTER_COMPRESSOR_RUN_BIT)
+    return run == 0
+
+
+def _compressor_thermal_heat_output(coordinator, entry):
+    """Compressor thermal output with confirmed-off fallback.
+
+    Returns 0.0 when the compressor is confirmed stopped but the flow or
+    temperature registers are missing; otherwise the raw calculation result
+    (which may be None).
+    """
+    value = calculate_thermal_heat_output(coordinator, entry)
+    if value is None and _compressor_confirmed_off(coordinator):
+        return 0.0
+    return value
+
+
 def calculate_total_thermal_heat_output(coordinator, entry) -> float | None:
-    """Compressor thermal output plus BUH heat (resistive, efficiency 1.0)."""
-    compressor = calculate_thermal_heat_output(coordinator, entry)
+    """Compressor thermal output plus BUH heat (resistive, efficiency 1.0).
+
+    A confirmed inactive compressor contributes 0 W even when the flow or
+    temperature registers are missing, so BUH-only operation still yields a
+    valid total. Missing compressor measurements without a confirmed stop
+    keep the total unknown.
+    """
+    compressor = _compressor_thermal_heat_output(coordinator, entry)
     buh = calculate_buh_power(coordinator, entry)["watts"]
     if compressor is None or buh is None:
         return None
@@ -1012,7 +1056,7 @@ class TotalThermalHeatOutput(CalculatedSensorBase):
 
     @property
     def extra_state_attributes(self):
-        compressor = calculate_thermal_heat_output(self.coordinator, self._entry)
+        compressor = _compressor_thermal_heat_output(self.coordinator, self._entry)
         buh = calculate_buh_power(self.coordinator, self._entry)
         corrected_delta_t, _, mode = calculate_corrected_delta_t(
             self.coordinator, self._entry
@@ -1101,6 +1145,10 @@ class SystemCoPSensor(CalculatedSensorBase):
     def native_value(self):
         thermal = calculate_total_thermal_heat_output(self.coordinator, self._entry)
         electrical = calculate_electrical_power(self.coordinator, self._entry)
+        if electrical["inconsistent"]:
+            # BUH estimate exceeds the measured total: the breakdown is not
+            # trustworthy, so a system CoP would be misleading.
+            return None
         return _calculate_cop(thermal, electrical["total"])
 
     @property

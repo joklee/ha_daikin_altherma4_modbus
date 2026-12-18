@@ -255,6 +255,8 @@ def _load_sensor_module(monkeypatch):
     const_module.REGISTER_THREE_WAY_VALVE = "input_37"
     const_module.REGISTER_BSH_RUN = "discrete_8"
     const_module.REGISTER_BSH_RUN_STATUS = "input_32"
+    const_module.REGISTER_COMPRESSOR = "input_31"
+    const_module.REGISTER_COMPRESSOR_RUN_BIT = "discrete_11"
     const_module.REGISTER_BUH_RELAYS = (
         "discrete_2",
         "discrete_3",
@@ -588,6 +590,42 @@ def test_cop_sensor_returns_none_when_external_sensor_unavailable(monkeypatch):
     )
 
     # electric_power is None, should return None
+    assert sensor.native_value is None
+
+
+@pytest.mark.parametrize("bad_state", ["nan", "inf", "-inf", "-5"])
+def test_cop_sensor_rejects_non_finite_or_negative_power(monkeypatch, bad_state):
+    """Non-finite or negative power sensor values must not reach CoP."""
+    sensor_module = _load_sensor_module(monkeypatch)
+
+    states = {
+        "sensor.external_power": SimpleNamespace(
+            state=bad_state, attributes={"unit_of_measurement": "W"}
+        ),
+    }
+    hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: states.get(entity_id))
+    )
+
+    coordinator = SimpleNamespace(
+        hass=hass,
+        data={
+            "input_49": {"value": 10.0},
+            "input_40": {"value": 45.0},
+            "input_42": {"value": 40.0},
+        },
+    )
+
+    sensor = sensor_module.CalculatedCoPSensor(
+        coordinator=coordinator,
+        entry=SimpleNamespace(
+            data={}, options={"electric_power_sensor": "sensor.external_power"}
+        ),
+        unique_id="cop",
+        unit="CoP",
+        device_class=None,
+    )
+
     assert sensor.native_value is None
 
 
@@ -1216,6 +1254,24 @@ def test_delta_t_defrost_keeps_heating_sign(monkeypatch):
     assert sensor.extra_state_attributes["operation_mode"] == "heating"
 
 
+def test_delta_t_defrost_overrides_cooling_mode(monkeypatch):
+    """Conflicting signals: defrost must keep the heating sign."""
+    sensor_module = _load_sensor_module(monkeypatch)
+    sensor = _delta_t_sensor(
+        sensor_module,
+        {
+            "input_40": {"value": 40.0},
+            "input_42": {"value": 45.0},
+            "input_38": {"value": 2},
+            "input_35": {"value": 1},
+        },
+    )
+    # input_38 reports cooling, but an active defrost reverses the water
+    # delta and must stay negative under the heating sign.
+    assert sensor.native_value == -5.0
+    assert sensor.extra_state_attributes["operation_mode"] == "heating"
+
+
 def test_delta_t_dhw_uses_heating_sign(monkeypatch):
     sensor_module = _load_sensor_module(monkeypatch)
     sensor = _delta_t_sensor(
@@ -1454,6 +1510,68 @@ def test_total_thermal_unknown_when_buh_unknown(monkeypatch):
     sensor_module = _load_sensor_module(monkeypatch)
     # Relays missing -> BUH unknown -> total thermal must be unknown too.
     sensor = _make_sensor(sensor_module, "TotalThermalHeatOutput", _heating_data())
+    assert sensor.native_value is None
+
+
+def test_total_thermal_buh_only_when_compressor_confirmed_off(monkeypatch):
+    """Missing flow/temp data must not hide BUH-only thermal output."""
+    sensor_module = _load_sensor_module(monkeypatch)
+    data = {
+        **_buh_relays(2),
+        "input_31": {"value": 0},
+    }
+    sensor = _make_sensor(
+        sensor_module,
+        "TotalThermalHeatOutput",
+        data,
+        options={"buh_stage_power_1": 0.5},
+    )
+    assert sensor.native_value == 500.0
+    assert sensor.extra_state_attributes["compressor_w"] == 0.0
+    assert sensor.extra_state_attributes["buh_w"] == 500.0
+
+
+def test_total_thermal_buh_only_via_discrete_11_fallback(monkeypatch):
+    sensor_module = _load_sensor_module(monkeypatch)
+    data = {
+        **_buh_relays(2),
+        "discrete_11": {"value": 0},
+    }
+    sensor = _make_sensor(
+        sensor_module,
+        "TotalThermalHeatOutput",
+        data,
+        options={"buh_stage_power_1": 0.5},
+    )
+    assert sensor.native_value == 500.0
+
+
+def test_total_thermal_unknown_when_compressor_state_missing(monkeypatch):
+    """Without a confirmed compressor stop, missing data stays unknown."""
+    sensor_module = _load_sensor_module(monkeypatch)
+    sensor = _make_sensor(
+        sensor_module,
+        "TotalThermalHeatOutput",
+        _buh_relays(2),
+        options={"buh_stage_power_1": 0.5},
+    )
+    assert sensor.native_value is None
+
+
+def test_total_thermal_unknown_when_compressor_running_but_data_missing(
+    monkeypatch,
+):
+    sensor_module = _load_sensor_module(monkeypatch)
+    data = {
+        **_buh_relays(2),
+        "input_31": {"value": 1},
+    }
+    sensor = _make_sensor(
+        sensor_module,
+        "TotalThermalHeatOutput",
+        data,
+        options={"buh_stage_power_1": 0.5},
+    )
     assert sensor.native_value is None
 
 
@@ -1721,6 +1839,26 @@ def test_cop_system_uses_total_thermal_and_total_electrical(monkeypatch):
     assert attributes["thermal_compressor_w"] == 3500.0
     assert attributes["compressor_w"] == 1500.0
     assert attributes["cop_compressor"] == 2.33
+
+
+def test_cop_system_unknown_when_electrical_inconsistent(monkeypatch):
+    """BUH estimate above the measured total must not yield a CoP."""
+    states = {
+        "sensor.meter": SimpleNamespace(
+            state="400", attributes={"unit_of_measurement": "W"}
+        )
+    }
+    _, system, _ = _cop_setup(
+        monkeypatch,
+        options={
+            "electric_power_sensor": "sensor.meter",
+            "electric_power_sensor_scope": "total",
+            "buh_stage_power_1": 0.5,
+        },
+        states=states,
+    )
+    assert system.native_value is None
+    assert system.extra_state_attributes["inconsistent"] is True
 
 
 def test_cop_compressor_uses_compressor_only_values(monkeypatch):
