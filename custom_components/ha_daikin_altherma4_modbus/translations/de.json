@@ -12,7 +12,8 @@
           "electric_power_sensor": "Externer elektrischer Leistungssensor Entitäts-ID",
           "demo_mode": "Demo-Modus",
           "read_only": "Nur-Lese-Modus",
-          "unit_id": "Unit-ID"
+          "unit_id": "Unit-ID",
+          "imposed_power_limit_max": "Max. Leistungsbegrenzung (kW)"
         },
         "data_description": {
           "host": "IP-Adresse oder Hostname der Daikin Wärmepumpe",
@@ -22,7 +23,8 @@
           "electric_power_sensor": "Optionale Entitäts-ID für externen Stromsensor",
           "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren",
           "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar",
-          "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1."
+          "unit_id": "Modbus-Unit-Adresse (Slave-ID) der Wärmepumpe, üblicherweise 1.",
+          "imposed_power_limit_max": "Maximalwert, den die Number-Entität 'Imposed power limit' akzeptiert, in kW (Standard: 20, max.: 30). Einige Wärmepumpen akzeptieren mehr als die dokumentierten 20 kW; höhere Werte funktionieren nur, wenn das Gerät sie akzeptiert."
         }
       },
       "reauth": {
@@ -92,14 +94,16 @@
           "slow_scan_interval": "Langsames Scan-Intervall",
           "electric_power_sensor": "Externer elektrischer Leistungssensor Entitäts-ID",
           "demo_mode": "Demo-Modus",
-          "read_only": "Nur-Lese-Modus"
+          "read_only": "Nur-Lese-Modus",
+          "imposed_power_limit_max": "Max. Leistungsbegrenzung (kW)"
         },
         "data_description": {
           "scan_interval": "Abfrageintervall in Sekunden für normale Daten",
           "slow_scan_interval": "Abfrageintervall in Sekunden für langsame Daten",
           "electric_power_sensor": "Optionale Entitäts-ID für externen Stromsensor",
           "demo_mode": "Demo-Modus ohne echte Verbindung aktivieren",
-          "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar"
+          "read_only": "Alle Schreibzugriffe auf die Wärmepumpe blockieren, Entitäten bleiben sichtbar",
+          "imposed_power_limit_max": "Maximalwert, den die Number-Entität 'Imposed power limit' akzeptiert, in kW (Standard: 20, max.: 30). Einige Wärmepumpen akzeptieren mehr als die dokumentierten 20 kW; höhere Werte funktionieren nur, wenn das Gerät sie akzeptiert."
         }
       }
     },
@@ -817,6 +821,9 @@
     },
     "unsupported_option": {
       "message": "Nicht unterstützte Option {option} für {register_name}"
+    },
+    "power_limit_above_configured_max": {
+      "message": "Leistungsgrenze {power_limit} kW überschreitet den konfigurierten Maximalwert von {configured_max} kW."
     }
   },
   "issues": {
@@ -1002,7 +1009,7 @@
     },
     "set_power_limit": {
       "name": "Leistungsgrenze setzen",
-      "description": "Auferlegte Leistungsgrenze in kW setzen (0–20).",
+      "description": "Auferlegte Leistungsgrenze in kW setzen (0–30, begrenzt auf den konfigurierten Maximalwert).",
       "fields": {
         "config_entry_id": {
           "name": "Konfigurationseintrag",
@@ -1010,7 +1017,7 @@
         },
         "power_limit": {
           "name": "Leistungsgrenze",
-          "description": "Auferlegte Leistungsgrenze in kW (0–20)."
+          "description": "Auferlegte Leistungsgrenze in kW (0–30, begrenzt auf den konfigurierten Maximalwert)."
         }
       }
     },

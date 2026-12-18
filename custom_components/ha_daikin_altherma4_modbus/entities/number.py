@@ -14,7 +14,13 @@ from ..common import (
     safe_write_register,
     scaled_value_to_register,
 )
-from ..core.const import DOMAIN
+from ..core.const import (
+    CONF_IMPOSED_POWER_LIMIT_MAX,
+    DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+    DOMAIN,
+    REGISTER_IMPOSED_POWER_LIMIT,
+    resolve_imposed_power_limit_max,
+)
 from ..core.register_constants import HOLDING_DEVICE_INFO, HOLDING_REGISTERS
 from ..core.register_types import NumberRegister
 
@@ -31,6 +37,19 @@ async def async_setup_entry(hass, entry, async_add_entities):
         _LOGGER.error("Coordinator not found in runtime data")
         return
 
+    # Options first, then data (same precedence as entry_value), sanitized
+    # so a stale/hand-edited value cannot break setup.
+    entry_options = getattr(entry, "options", None) or {}
+    entry_data = getattr(entry, "data", None) or {}
+    imposed_limit_max = resolve_imposed_power_limit_max(
+        entry_options.get(
+            CONF_IMPOSED_POWER_LIMIT_MAX,
+            entry_data.get(
+                CONF_IMPOSED_POWER_LIMIT_MAX, DEFAULT_IMPOSED_POWER_LIMIT_MAX
+            ),
+        )
+    )
+
     entities = []
 
     holding_numbers = [
@@ -44,6 +63,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
         unit = item.unit or ""
         data_type = item.data_type
         register_name = item.register_name
+        if register_name == REGISTER_IMPOSED_POWER_LIMIT:
+            max_v = imposed_limit_max
         enum_map = item.enum_map
         entity_category = item.entity_category
         translation_key = item.translation_key
@@ -189,19 +210,23 @@ class DaikinNumber(RegisterVersionDeviceInfoMixin, CoordinatorEntity, NumberEnti
             if register_config.data_type:
                 config_scale = getattr(register_config.data_type, "scaling", 1)
             # Clamp to device-specific range
+            max_limit = register_config.max_value
+            if self._register_name == REGISTER_IMPOSED_POWER_LIMIT:
+                max_limit = self._max_value
+            # round(), not int(): float division artefacts (e.g. 0.29/0.01
+            # = 28.999...) must not shrink the configured maximum by one
+            # register unit (see scaled_value_to_register).
             min_raw = (
-                int(register_config.min_value / config_scale)
+                round(register_config.min_value / config_scale)
                 if config_scale != 0
                 else register_config.min_value
             )
             max_raw = (
-                int(register_config.max_value / config_scale)
-                if config_scale != 0
-                else register_config.max_value
+                round(max_limit / config_scale) if config_scale != 0 else max_limit
             )
             raw = max(min_raw, min(max_raw, raw))
             _LOGGER.debug(
-                f"DEBUG: {self._register_name} clamped to device range {register_config.min_value}-{register_config.max_value}: {raw}"
+                f"DEBUG: {self._register_name} clamped to device range {register_config.min_value}-{max_limit}: {raw}"
             )
         else:
             # Clamp to 16-bit range (signed conversion handled by RegisterRepository)

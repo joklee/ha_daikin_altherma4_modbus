@@ -488,7 +488,7 @@ The integration provides the following Home Assistant services.
 | `set_dhw_booster_mode` | DHW booster (Powerful) | `booster_mode` | `true`, `false` |
 | `set_dhw_single_heatup` | DHW one-time heat-up | `single_heatup`, `setpoint` | `true`, `false`; 30-85°C (optional) |
 | `start_dhw_single_heatup` | DHW one-time heat-up to target with timeout (background run, fires `..._dhw_single_heatup_finished`) | `target_temperature`, `timeout`, `hysteresis` | 30-85°C; 1 min-6 h (default 2 h); 0-5 °C (default 0.5) |
-| `set_power_limit` | Imposed power limit | `power_limit` | 0-20 kW |
+| `set_power_limit` | Imposed power limit | `power_limit` | 0-30 kW (limited to the configurable maximum, default 20 kW) |
 | `set_heating_offset` | Weather-dependent heating offset | `offset` | -10 to +10 °C |
 | `set_cooling_offset` | Weather-dependent cooling offset | `offset` | -10 to +10 °C |
 | `set_room_heating_setpoint` | Room thermostat heating setpoint | `setpoint` | 12-30°C |

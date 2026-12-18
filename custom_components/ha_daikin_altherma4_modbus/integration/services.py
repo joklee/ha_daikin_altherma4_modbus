@@ -21,17 +21,22 @@ except ImportError:
     HAS_HA = False
 
 from ..common.helpers import (
+    get_register_config,
     get_register_scale,
     get_register_value,
     is_unavailable_value,
     scaled_value_to_register,
 )
 from ..core.const import (
+    CONF_IMPOSED_POWER_LIMIT_MAX,
+    DEFAULT_IMPOSED_POWER_LIMIT_MAX,
     DOMAIN,
     HVAC_COOL,
     HVAC_HEAT,
     HVAC_OFF,
+    IMPOSED_POWER_LIMIT_CONFIG_MAX,
     REGISTER_DHW_HVAC_MODE,
+    REGISTER_IMPOSED_POWER_LIMIT,
     REGISTER_OPERATION_MODE,
     SERVICE_REFRESH_CONNECTION,
     SERVICE_SET_ADDITIONAL_ZONE_SETPOINT,
@@ -49,9 +54,11 @@ from ..core.const import (
     SERVICE_SET_ROOM_HEATING_SETPOINT,
     SERVICE_SET_SMART_GRID_MODE,
     SERVICE_START_DHW_SINGLE_HEATUP,
+    resolve_imposed_power_limit_max,
 )
 from ..core.exceptions import ReadOnlyModeError
 from ..core.register_constants import HOLDING_REGISTERS
+from .config_entry_utils import entry_value
 from .repair import (
     async_create_dhw_heatup_restore_issue,
     async_delete_dhw_heatup_restore_issue,
@@ -224,7 +231,8 @@ if HAS_HA:
         {
             vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
             vol.Required(ATTR_POWER_LIMIT): vol.All(
-                vol.Coerce(float), vol.Range(min=0, max=20)
+                vol.Coerce(float),
+                vol.Range(min=0, max=IMPOSED_POWER_LIMIT_CONFIG_MAX),
             ),
         }
     )
@@ -844,14 +852,46 @@ if HAS_HA:
         power_limit = call.data[ATTR_POWER_LIMIT]
 
         entry = _get_entry_and_validate(hass, config_entry_id)
+
+        # The service schema carries only the global ceiling; the
+        # per-entry configured maximum (default 20 kW) is enforced here
+        # so this path cannot bypass the number entity's limit.
+        configured_max = resolve_imposed_power_limit_max(
+            entry_value(
+                entry,
+                CONF_IMPOSED_POWER_LIMIT_MAX,
+                DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+            )
+        )
+        if power_limit > configured_max:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="power_limit_above_configured_max",
+                translation_placeholders={
+                    "power_limit": str(power_limit),
+                    "configured_max": str(configured_max),
+                },
+            )
+
         runtime_data = entry.runtime_data
         writer = runtime_data.coordinator.data_manager
 
-        # Convert power limit to register value (scale by 0.001)
-        register_value = scaled_value_to_register(power_limit, 0.001)
+        # Convert power limit to register value using the register's own
+        # scaling (Pow16: 0.01, i.e. raw = kW * 100) -- the same scale
+        # the number entity uses. Hardcoding a different scale here
+        # would write a 10x-too-large limit that reads back as 10x.
+        register_config = get_register_config(REGISTER_IMPOSED_POWER_LIMIT)
+        scale = (
+            register_config.data_type.scaling
+            if register_config is not None and register_config.data_type is not None
+            else 0.01
+        )
+        register_value = scaled_value_to_register(power_limit, scale)
         await _guarded_write(
-            "holding_58",
-            lambda: writer.write_holding_register("holding_58", register_value),
+            REGISTER_IMPOSED_POWER_LIMIT,
+            lambda: writer.write_holding_register(
+                REGISTER_IMPOSED_POWER_LIMIT, register_value
+            ),
         )
         _LOGGER.debug(
             "Set power limit to %s kW (value: %s) for entry %s",

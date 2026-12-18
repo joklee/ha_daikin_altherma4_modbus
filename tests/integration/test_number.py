@@ -10,6 +10,15 @@ from unittest.mock import AsyncMock
 import pytest
 
 
+def _resolve_imposed_stub(value):
+    """Stub for core.const.resolve_imposed_power_limit_max."""
+    try:
+        resolved = float(value)
+    except (TypeError, ValueError):
+        return 20.0
+    return resolved if 1 <= resolved <= 30 else 20.0
+
+
 def _reset_modules(*names: str) -> None:
     for name in names:
         sys.modules.pop(name, None)
@@ -126,6 +135,11 @@ def _load_number_module(monkeypatch):
     const_module = types.ModuleType(const_name)
     const_module.DOMAIN = "ha_daikin_altherma4_modbus"
     const_module.HOLDING_DEVICE_INFO = {"name": "Test Device"}
+    const_module.CONF_IMPOSED_POWER_LIMIT_MAX = "imposed_power_limit_max"
+    const_module.DEFAULT_IMPOSED_POWER_LIMIT_MAX = 20
+    const_module.IMPOSED_POWER_LIMIT_CONFIG_MAX = 30
+    const_module.resolve_imposed_power_limit_max = _resolve_imposed_stub
+    const_module.REGISTER_IMPOSED_POWER_LIMIT = "holding_58"
 
     monkeypatch.setitem(sys.modules, const_name, const_module)
 
@@ -259,6 +273,78 @@ async def test_async_setup_entry_no_coordinator(monkeypatch):
     await number_module.async_setup_entry(None, entry, mock_add_entities)
 
     assert len(added_entities) == 0
+
+
+def _append_imposed_limit_register(number_module):
+    """Add a holding_58 NumberRegister to the mocked register list."""
+    reg = number_module.NumberRegister()
+    reg.address = 58
+    reg.min_value = 0
+    reg.max_value = 20
+    reg.step = 1
+    reg.unit = "kW"
+    reg.data_type = SimpleNamespace(scaling=0.01)
+    reg.register_name = "holding_58"
+    reg.enum_map = None
+    reg.entity_category = None
+    reg.translation_key = "holding_58"
+    number_module.HOLDING_REGISTERS.append(reg)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("configured", "expected_max"),
+    [(30, 30.0), ("garbage", 20.0), (None, 20.0), (0, 20.0), (250, 20.0)],
+)
+async def test_imposed_limit_max_from_options(monkeypatch, configured, expected_max):
+    """The holding_58 entity's max follows the configured option."""
+    number_module = _load_number_module(monkeypatch)
+    _append_imposed_limit_register(number_module)
+
+    coordinator = SimpleNamespace(data={}, data_manager=SimpleNamespace())
+    entry = SimpleNamespace(
+        runtime_data=SimpleNamespace(coordinator=coordinator),
+        options={"imposed_power_limit_max": configured},
+        data={},
+    )
+    added = []
+    await number_module.async_setup_entry(None, entry, added.extend)
+
+    entity = next(e for e in added if e._register_name == "holding_58")
+    assert entity._attr_native_max_value == expected_max
+
+
+@pytest.mark.asyncio
+async def test_imposed_limit_clamps_to_configured_max(monkeypatch):
+    """Writes above the configured max clamp to it (not the register max 20)."""
+    number_module = _load_number_module(monkeypatch)
+    write_mock = AsyncMock()
+    number_module.safe_write_register = write_mock
+
+    coordinator = SimpleNamespace(
+        data={}, data_manager=SimpleNamespace(write_holding_register=AsyncMock())
+    )
+    entity = number_module.DaikinNumber(
+        coordinator=coordinator,
+        entry=SimpleNamespace(),
+        address=58,
+        min_v=0,
+        max_v=30,
+        step=1,
+        unit="kW",
+        data_type=SimpleNamespace(scaling=0.01),
+        register_name="holding_58",
+        enum_map=None,
+        entity_category=None,
+        translation_key="holding_58",
+    )
+
+    await entity.async_set_native_value(50)
+
+    write_mock.assert_awaited_once()
+    args = write_mock.call_args.args
+    assert args[1] == "holding_58"
+    assert args[2] == 3000  # 30 kW at POW16 scaling 0.01
 
 
 def test_daikin_number_initialization(monkeypatch):
@@ -742,6 +828,11 @@ async def test_daikin_number_async_set_native_value_modbus_error(monkeypatch, ca
     const_module = types.ModuleType(const_name)
     const_module.DOMAIN = "ha_daikin_altherma4_modbus"
     const_module.HOLDING_DEVICE_INFO = {"name": "Test Device"}
+    const_module.CONF_IMPOSED_POWER_LIMIT_MAX = "imposed_power_limit_max"
+    const_module.DEFAULT_IMPOSED_POWER_LIMIT_MAX = 20
+    const_module.IMPOSED_POWER_LIMIT_CONFIG_MAX = 30
+    const_module.resolve_imposed_power_limit_max = _resolve_imposed_stub
+    const_module.REGISTER_IMPOSED_POWER_LIMIT = "holding_58"
     monkeypatch.setitem(sys.modules, const_name, const_module)
 
     # Mock register_types module with NumberRegister
