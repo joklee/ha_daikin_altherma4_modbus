@@ -148,6 +148,13 @@ If you want to test the integration without a physical heat pump connected:
 | **Scan Interval (seconds)** | Polling interval for normal registers | `5` |
 | **Slow Scan Interval (seconds)** | Polling interval for slowly changing registers | `30` |
 | **Electric Power Sensor** | Entity ID of an external power sensor for CoP calculation | – |
+| **Electric Power Sensor Scope** | `total` if the meter includes the backup heater, `compressor` if it measures only the compressor/outdoor unit | `total` |
+| **input_51 Scope** | `total` if the Modbus power register already includes the backup heater, otherwise `compressor` | `total` |
+| **Delta-T Offset** | Constant bias correction in K for raw `input_40 − input_42` (sensor calibration) | `0.0` |
+| **BUH Power Sensor** | Optional measured backup-heater electrical power (W or kW) | – |
+| **BUH Stage 1…6 Power** | Nominal kW of backup-heater relays K800…K805, used as an estimate when no sensor is configured (mapping inferred from register order) | `0.0` |
+| **BSH Power Sensor** | Optional measured DHW tank booster electrical power (W or kW) | – |
+| **BSH Power** | Nominal kW of the DHW tank booster, used when no sensor is configured | `0.0` |
 | **Demo Mode** | Use simulated mock data and skip the connection test (for testing without hardware) | `false` |
 | **Read-only Mode** | Block all write access while keeping entities visible; can be toggled at runtime | `false` |
 
@@ -179,6 +186,130 @@ sensor.shelly_plug_power        # Shelly Plug (heat pump only)
 sensor.modbus_electric_power    # Modbus energy meter
 sensor.total_home_power         # Home Assistant Energy
 ```
+
+### Thermal Output, BUH/BSH and CoP
+
+The integration separates compressor heat from backup-heater (BUH) and
+DHW tank-booster (BSH) heat so the system performance stays correct without
+double-counting.
+
+**Signed Delta-T and offset**
+
+```text
+raw       = input_40 − input_42
+heating:  ΔT = raw − offset
+cooling:  ΔT = −(raw − offset) = −raw + offset
+defrost:  negative ΔT (heating sign kept via input_35)
+unknown:  ΔT = max(|raw| − offset, 0)
+```
+
+`input_40` is Daikin's "Leaving water temp. PHE" (R1T). It is measured
+indoors before the BUH; `input_74` (R10T, PHE outlet in the outdoor unit) is
+not used. The **Delta-T Offset** is a constant bias correction for
+`input_40 − input_42`, removed before the mode sign is applied, so the same
+physical sensor bias is corrected in heating and cooling instead of being
+subtracted twice in cooling. Determine it pump-only in maintenance mode at a
+typical return temperature of your system (for example ~40 °C); the bias can
+differ per unit and may depend on water temperature. The Delta-T sensor shows
+the corrected value and exposes `raw_delta_t`, `operation_mode` and
+`delta_t_offset`. A defrost cycle produces a negative ΔT, and therefore
+negative compressor thermal output and an unknown compressor CoP.
+
+**Thermal output**
+
+```text
+P_th_compressor = flow × ΔT_corrected × K_water
+P_th_BUH        = P_el_BUH × 1.0        # resistive heater
+P_th_total      = P_th_compressor + P_th_BUH
+```
+
+`K_water` is `WATER_HEAT_FACTOR_W_PER_LPM_K = 70 W/(L/min·K)`, approximately
+ρ·cp/60 for water. It is slightly lower at higher water temperatures, and
+glycol mixtures lower it further; the fixed value is within typical flow
+sensor accuracy.
+
+Because `input_40` is measured before the BUH, BUH heat is not counted twice
+in principle. On some units the `input_40` sensor sits in the BUH housing and
+reads slightly high while the BUH runs, so compressor heat can be
+overestimated by a few hundred watts whenever the BUH is active. The
+water-side BUH difference (`input_41 − input_40`) is exposed only as the
+diagnostic attribute `buh_water_side_w`; it is not added to the total. Both
+R1T and R2T can read well above the electrical BUH power while the heater
+runs, so treat that attribute as diagnostic only.
+
+**Electrical power**
+
+```text
+P_el_BUH = BUH power sensor                       # measured, preferred
+         | Σ(active relay × configured stage kW)  # estimated
+         | unknown
+
+P_el_total = external meter (scope=total)
+           | input_51 (scope=total)
+           | external meter + P_el_BUH (scope=compressor)
+           | input_51 + P_el_BUH (scope=compressor)
+
+P_el_compressor = external meter (scope=compressor)
+                | P_el_total − P_el_BUH
+```
+
+Set **input_51 Scope** to `total` when register 51 already contains the backup
+heater (the default for Altherma 4), so the BUH is not added twice. Auxiliary
+consumption (pump, fan, electronics) is part of `input_51` or the external
+meter and is not added separately. If the estimated BUH power exceeds the
+measured total, compressor power is clamped to 0 and the sensor reports
+`inconsistent: true`.
+
+The stage powers default to `0.0`. With that default an active BUH reports
+`unknown` instead of guessing. Configure each stage to enable the estimate,
+for example `buh_stage_power_1…6 = 1 / 2 / 3 / 1 / 2 / 0` kW. The
+K800→`discrete_2` … K805→`discrete_7` assignment is inferred from the
+register order; verify the stage-to-relay mapping against your unit's
+wiring/documentation. The BSH (DHW tank booster) is handled the same way: a
+`bsh_power_sensor` is measured, otherwise `discrete_8`/`input_32` plus the
+configured `bsh_power` gives an estimate. `P_th_BSH` and `P_el_BSH` are
+exposed separately and never added to the space-heating total or system CoP.
+
+**CoP sensors**
+
+```text
+cop            = P_th_compressor / P_el_legacy      # legacy formula
+cop_system     = P_th_total      / P_el_total
+cop_compressor = P_th_compressor / P_el_compressor
+```
+
+`P_el_legacy` is the external sensor when configured, otherwise `input_51`,
+exactly as before, and all three formulas keep their meaning outside defrost.
+One visible change remains: the previous `abs()` counted heat extracted
+during defrost as positive, while the signed value is negative and the legacy
+`cop` becomes unknown there. After updating, integrated thermal energy from
+the legacy sensor will therefore be lower (about 12 % on a 9 kW unit with
+~8 defrosts per day); adjust automations and Energy Dashboard expectations
+accordingly. BSH is monitored separately and is not mixed into `cop_system`,
+because the water-side measurement does not represent DHW tank heat reliably.
+
+**No kWh sensors**
+
+The integration provides power sensors only. Create energy sensors in Home
+Assistant with the Riemann sum integration, for example:
+
+```yaml
+sensor:
+  - platform: integration
+    source: sensor.daikin_altherma4_electrical_power_total
+    name: Daikin Electrical Energy Total
+    unit_prefix: k
+    unit_time: h
+    method: left
+  - platform: integration
+    source: sensor.daikin_altherma4_thermal_heat_output_total
+    name: Daikin Thermal Energy Total
+    unit_prefix: k
+    unit_time: h
+    method: left
+```
+
+Add those energy sensors to the Home Assistant Energy Dashboard.
 
 ### Read-only Mode
 
@@ -427,9 +558,18 @@ thermostats use their own DHW registers instead.
 
 | Sensor | Unit | Device Class | State Class | Description |
 |--------|------|-------------|------------|-------------|
-| Thermal Heat Output | W | power | measurement | `Flow rate × |ΔT| × 70` |
-| Coefficient of Performance | CoP | – | – | `Heat output / Electric power` |
-| Delta-T | °C | – | measurement | `Leaving water − Return water` |
+| Thermal Heat Output | W | power | measurement | Compressor heat: `flow × ΔT_corrected × K_water` (`K_water = 70 W/(L/min·K)`; legacy sensor, compressor only, negative during defrost) |
+| Thermal Heat Output Total | W | power | measurement | Compressor + BUH heat |
+| Thermal Heat Output BUH | W | power | measurement | Backup-heater heat from measured/estimated electrical power |
+| Thermal Heat Output BSH | W | power | measurement | DHW tank-booster heat (monitored separately) |
+| Electrical Power Total | W | power | measurement | Compressor + BUH electrical power |
+| Electrical Power Compressor | W | power | measurement | Compressor/outdoor-unit electrical power |
+| Electrical Power BUH | W | power | measurement | Backup-heater electrical power |
+| Electrical Power BSH | W | power | measurement | DHW tank-booster electrical power |
+| Coefficient of Performance | CoP | – | – | Legacy CoP: compressor thermal / legacy electrical power |
+| System Coefficient of Performance | CoP | – | – | `Thermal Heat Output Total / Electrical Power Total` |
+| Compressor Coefficient of Performance | CoP | – | – | Compressor thermal / compressor electrical power |
+| Delta-T | °C | – | measurement | Signed, offset-corrected leaving/return difference |
 | Last Compressor Run | – | timestamp | – | Timestamp of last compressor start |
 | Last Defrost | – | timestamp | – | Timestamp of last defrost cycle |
 | Last Booster Heater | – | timestamp | – | Timestamp of last auxiliary heater activation |
