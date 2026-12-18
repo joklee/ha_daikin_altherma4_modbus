@@ -114,7 +114,8 @@ _DISCRETE_BATCH = (1, 26)
 _DISCRETE_BATCH_V4 = (1, 25)
 _COILS_BATCH = (1, 3)
 # v4-only input registers: time until model restart + active operation
-# state (maintenance / restart pending).
+# state (maintenance / restart pending). The version probe reads the same
+# pair: both registers only exist on v4.
 _INPUT_V4_BATCH = (138, 2)
 
 
@@ -232,13 +233,16 @@ class ModbusRegisterRepository:
 
         "v2/v3" (MMI v2/v3, guide revisions 1B/1C) exposes discrete input 26
         while "v4" (MMI v4.x, revision 1D) drops it and adds holding 81 plus
-        input 138/139 instead. Ambiguous or partially probed states report
-        None rather than guessing.
+        input 138/139 instead. Input 138/139 are the decisive v4 marker: they
+        do not exist in v2/v3 at all, whereas real devices may keep answering
+        discrete 26 even on v4 (lenient addressing), so discrete 26 only
+        confirms v2/v3 when 138/139 are absent. Partially probed states
+        report None rather than guessing.
         """
-        if self._supports_discrete_26 and not self._supports_input_138_139:
-            return REGISTER_MAP_V2_V3
-        if self._supports_input_138_139 and not self._supports_discrete_26:
+        if self._supports_input_138_139 is True:
             return REGISTER_MAP_V4
+        if self._supports_discrete_26 is True and self._supports_input_138_139 is False:
+            return REGISTER_MAP_V2_V3
         return None
 
     def _discrete_batch(self) -> tuple[int, int]:
@@ -246,8 +250,11 @@ class ModbusRegisterRepository:
 
         Version-specific register 26 is only polled once the v2/v3 map is
         confirmed; on v4 — and while the map is still unknown (fallback) —
-        the batch stays at 1-25 so no absent register is requested.
+        the batch stays at 1-25 so no absent register is requested. A
+        confirmed v4 map wins over a lenient discrete-26 probe.
         """
+        if self.register_version == REGISTER_MAP_V4:
+            return _DISCRETE_BATCH_V4
         if self._supports_discrete_26 is True:
             return _DISCRETE_BATCH
         return _DISCRETE_BATCH_V4
@@ -278,6 +285,7 @@ class ModbusRegisterRepository:
         client = self._session.client
         if client is None:
             return None
+        label = f"{'discrete' if kind == 'discrete' else 'input'} {address}"
         try:
             if kind == "discrete":
                 result = await client.read_discrete_inputs(address, count)
@@ -285,7 +293,16 @@ class ModbusRegisterRepository:
                 result = await client.read_input_registers(address, count)
         except ModbusInvalidAddressException:
             return False
-        except _READ_EXCEPTIONS:
+        except _READ_EXCEPTIONS as err:
+            # Transient or unmapped failures stay undecided (retried on the
+            # next detection call); log the reason so a stuck "unknown"
+            # register map is diagnosable.
+            _LOGGER.debug(
+                "Version probe %s inconclusive: %s: %s",
+                label,
+                type(err).__name__,
+                err,
+            )
             return None
         if _is_error_result(self._session, result):
             # Response-object clients (demo mock, test fakes) surface
@@ -293,6 +310,11 @@ class ModbusRegisterRepository:
             # illegal-data-address refusal, anything else is ambiguous.
             if _exception_code(result) == 2:
                 return False
+            _LOGGER.debug(
+                "Version probe %s inconclusive: error response (exception_code=%s)",
+                label,
+                _exception_code(result),
+            )
             return None
         return True
 
