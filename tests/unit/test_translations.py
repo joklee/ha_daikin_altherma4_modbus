@@ -433,7 +433,13 @@ class TestTranslations:
         config.reauth and config.reconfigure must use step sub-key structure,
         not have data/data_description directly.
         """
-        valid_step_keys = {"title", "description", "data", "data_description"}
+        valid_step_keys = {
+            "title",
+            "description",
+            "data",
+            "data_description",
+            "sections",
+        }
         # Keys allowed at config.reauth / config.reconfigure level (no data/data_description)
         valid_section_keys = {"step"}
 
@@ -485,6 +491,25 @@ class TestTranslations:
                             f"{lang}.json: config.reconfigure.step.{step_id} has "
                             f"extra keys: {step_extra}"
                         )
+
+            # Every form with the collapsible section needs its label.
+            section_steps = {
+                "config.step.user": steps.get("user", {}),
+                "config.step.reauth": steps.get("reauth", {}),
+                "config.step.reconfigure": steps.get("reconfigure", {}),
+                "options.step.init": data.get("options", {})
+                .get("step", {})
+                .get("init", {}),
+            }
+            for step_path, step_data in section_steps.items():
+                section = step_data.get("sections", {}).get("advanced_options", {})
+                assert section.get("name"), (
+                    f"{lang}.json: {step_path}.sections.advanced_options.name missing"
+                )
+                assert section.get("description"), (
+                    f"{lang}.json: {step_path}.sections.advanced_options.description "
+                    "missing"
+                )
 
     def test_icons_cover_entity_translation_keys(self, component_dir):
         """Every entity translation key needs an icons.json entry (Gold)."""

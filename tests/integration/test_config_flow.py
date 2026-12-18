@@ -26,9 +26,31 @@ from custom_components.ha_daikin_altherma4_modbus.integration import (
     config_flow as config_flow_module,
 )
 from custom_components.ha_daikin_altherma4_modbus.integration.config_flow import (
+    _ADVANCED_SECTION_KEYS,
     ConfigFlow,
     OptionsFlow,
 )
+
+# Single source of truth: derive from the production section definition so
+# a newly added advanced field is nested here automatically.
+_ADVANCED_OPTION_KEYS = frozenset(_ADVANCED_SECTION_KEYS)
+
+
+def _nest_advanced(user_input):
+    """Nest advanced option keys the way the collapsible section submits them."""
+    advanced = {
+        key: value for key, value in user_input.items() if key in _ADVANCED_OPTION_KEYS
+    }
+    if not advanced:
+        return user_input
+    return {
+        **{
+            key: value
+            for key, value in user_input.items()
+            if key not in _ADVANCED_OPTION_KEYS
+        },
+        "advanced_options": advanced,
+    }
 
 
 @pytest.mark.asyncio
@@ -84,10 +106,12 @@ async def test_options_flow_form_default_sanitizes_imposed_limit(
     result = await OptionsFlow(entry).async_step_init(None)
 
     assert result["type"] == "form"
+    section_marker = next(
+        key for key in result["data_schema"].schema if key.schema == "advanced_options"
+    )
+    section_schema = result["data_schema"].schema[section_marker].schema
     marker = next(
-        key
-        for key in result["data_schema"].schema
-        if key.schema == "imposed_power_limit_max"
+        key for key in section_schema.schema if key.schema == "imposed_power_limit_max"
     )
     assert marker.default() == 20.0
 
@@ -224,12 +248,14 @@ async def test_options_flow(hass, enable_custom_integrations):
     assert result["step_id"] == "init"
 
     # Mock user input with updated values
-    user_input = {
-        "scan_interval": 20,
-        "slow_scan_interval": 400,
-        "demo_mode": True,
-        "electric_power_sensor": "new_sensor",
-    }
+    user_input = _nest_advanced(
+        {
+            "scan_interval": 20,
+            "slow_scan_interval": 400,
+            "demo_mode": True,
+            "electric_power_sensor": "new_sensor",
+        }
+    )
 
     # Execute the options step
     result = await hass.config_entries.options.async_configure(
@@ -270,12 +296,14 @@ async def test_options_flow_read_only_toggle(hass, enable_custom_integrations):
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {
-            "scan_interval": 15,
-            "slow_scan_interval": 300,
-            "demo_mode": False,
-            "read_only": True,
-        },
+        _nest_advanced(
+            {
+                "scan_interval": 15,
+                "slow_scan_interval": 300,
+                "demo_mode": False,
+                "read_only": True,
+            }
+        ),
     )
 
     assert result["type"] == "create_entry"
@@ -318,12 +346,14 @@ async def test_options_flow_read_only_busy_while_service_runs(
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {
-            "scan_interval": 15,
-            "slow_scan_interval": 300,
-            "demo_mode": False,
-            "read_only": True,
-        },
+        _nest_advanced(
+            {
+                "scan_interval": 15,
+                "slow_scan_interval": 300,
+                "demo_mode": False,
+                "read_only": True,
+            }
+        ),
     )
 
     assert result["type"] == "form"
@@ -357,12 +387,14 @@ async def test_options_flow_read_only_applies_when_idle(
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {
-            "scan_interval": 15,
-            "slow_scan_interval": 300,
-            "demo_mode": False,
-            "read_only": True,
-        },
+        _nest_advanced(
+            {
+                "scan_interval": 15,
+                "slow_scan_interval": 300,
+                "demo_mode": False,
+                "read_only": True,
+            }
+        ),
     )
 
     assert result["type"] == "create_entry"
@@ -389,11 +421,13 @@ async def test_options_flow_validation_errors(hass, enable_custom_integrations):
     assert result["type"] == "form"
 
     # Test invalid scan_interval (<= 0)
-    user_input = {
-        "scan_interval": 0,
-        "slow_scan_interval": 300,
-        "demo_mode": False,
-    }
+    user_input = _nest_advanced(
+        {
+            "scan_interval": 0,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+        }
+    )
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], user_input
@@ -406,11 +440,13 @@ async def test_options_flow_validation_errors(hass, enable_custom_integrations):
     assert result["errors"]["scan_interval"] == "invalid_scan_interval"
 
     # Test slow_scan_interval < scan_interval
-    user_input = {
-        "scan_interval": 20,
-        "slow_scan_interval": 10,  # Less than scan_interval
-        "demo_mode": False,
-    }
+    user_input = _nest_advanced(
+        {
+            "scan_interval": 20,
+            "slow_scan_interval": 10,  # Less than scan_interval
+            "demo_mode": False,
+        }
+    )
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], user_input
@@ -608,8 +644,10 @@ async def test_options_flow_show_form_with_current_values(
     schema = result["data_schema"].schema
     assert "scan_interval" in schema
     assert "slow_scan_interval" in schema
-    assert "demo_mode" in schema
-    assert "electric_power_sensor" in schema
+    section_marker = next(key for key in schema if key.schema == "advanced_options")
+    section_schema = schema[section_marker].schema.schema
+    assert "demo_mode" in section_schema
+    assert "electric_power_sensor" in section_schema
 
 
 @pytest.mark.asyncio
@@ -634,12 +672,14 @@ async def test_options_flow_empty_electric_power_sensor(
     assert result["type"] == "form"
 
     # Provide empty electric_power_sensor
-    user_input = {
-        "scan_interval": 20,
-        "slow_scan_interval": 400,
-        "demo_mode": True,
-        "electric_power_sensor": "",  # Empty string
-    }
+    user_input = _nest_advanced(
+        {
+            "scan_interval": 20,
+            "slow_scan_interval": 400,
+            "demo_mode": True,
+            "electric_power_sensor": "",  # Empty string
+        }
+    )
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], user_input
@@ -984,12 +1024,14 @@ async def test_options_flow_missing_keys_in_input(hass, enable_custom_integratio
     assert result["type"] == "form"
 
     # Provide partial input (missing electric_power_sensor)
-    user_input = {
-        "scan_interval": 20,
-        "slow_scan_interval": 400,
-        "demo_mode": True,
-        # electric_power_sensor is missing
-    }
+    user_input = _nest_advanced(
+        {
+            "scan_interval": 20,
+            "slow_scan_interval": 400,
+            "demo_mode": True,
+            # electric_power_sensor is missing
+        }
+    )
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], user_input
@@ -1631,15 +1673,13 @@ async def test_config_flow_reconfigure_connection_success_not_demo(
 
 
 @pytest.mark.asyncio
-async def test_config_flow_reconfigure_empty_electric_power_sensor_preserves_existing(
+async def test_config_flow_reconfigure_empty_electric_power_sensor_clears_existing(
     hass, enable_custom_integrations
 ):
-    """Test reconfigure flow with an empty sensor input keeps the existing one.
+    """Test reconfigure flow with an empty sensor input clears the existing one.
 
-    Unlike reauth (which rebuilds options from scratch), reconfigure merges
-    into a copy of the existing options and only overwrites
-    electric_power_sensor when a non-empty value is provided. An explicit
-    empty string must therefore not clear a previously configured sensor.
+    Like reauth and the options flow, reconfigure treats an explicit empty
+    string as "no sensor" and removes the previously configured value.
     """
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -1670,8 +1710,8 @@ async def test_config_flow_reconfigure_empty_electric_power_sensor_preserves_exi
 
     assert result["type"] == "abort"
     assert result["reason"] == "reconfigure_successful"
-    # An explicit empty string does not clear the existing sensor.
-    assert entry.options["electric_power_sensor"] == "sensor.power"
+    # An explicit empty string clears the previously configured sensor.
+    assert "electric_power_sensor" not in entry.options
 
 
 @pytest.mark.asyncio
@@ -1908,19 +1948,21 @@ async def test_options_flow_persists_thermal_options(hass, enable_custom_integra
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] == "form"
 
-    user_input = {
-        "scan_interval": 15,
-        "slow_scan_interval": 300,
-        "demo_mode": False,
-        CONF_DELTA_T_OFFSET: 1.5,
-        CONF_INPUT_51_SCOPE: "compressor",
-        CONF_ELECTRIC_POWER_SENSOR_SCOPE: "compressor",
-        CONF_BUH_POWER_SENSOR: "  sensor.buh  ",
-        CONF_BSH_POWER_SENSOR: "sensor.bsh",
-        CONF_BSH_POWER: 2.0,
-        "buh_stage_power_1": 1.0,
-        "buh_stage_power_2": 2.0,
-    }
+    user_input = _nest_advanced(
+        {
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": False,
+            CONF_DELTA_T_OFFSET: 1.5,
+            CONF_INPUT_51_SCOPE: "compressor",
+            CONF_ELECTRIC_POWER_SENSOR_SCOPE: "compressor",
+            CONF_BUH_POWER_SENSOR: "  sensor.buh  ",
+            CONF_BSH_POWER_SENSOR: "sensor.bsh",
+            CONF_BSH_POWER: 2.0,
+            "buh_stage_power_1": 1.0,
+            "buh_stage_power_2": 2.0,
+        }
+    )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], user_input
     )
@@ -1958,13 +2000,15 @@ async def test_options_flow_clears_empty_thermal_sensor_ids(
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {
-            "scan_interval": 15,
-            "slow_scan_interval": 300,
-            "demo_mode": False,
-            CONF_BUH_POWER_SENSOR: "   ",
-            CONF_BSH_POWER_SENSOR: "",
-        },
+        _nest_advanced(
+            {
+                "scan_interval": 15,
+                "slow_scan_interval": 300,
+                "demo_mode": False,
+                CONF_BUH_POWER_SENSOR: "   ",
+                CONF_BSH_POWER_SENSOR: "",
+            }
+        ),
     )
 
     assert result["type"] == "create_entry"
@@ -1986,13 +2030,15 @@ async def test_options_flow_rejects_invalid_scope(hass, enable_custom_integratio
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {
-            "scan_interval": 15,
-            "slow_scan_interval": 300,
-            "demo_mode": False,
-            CONF_INPUT_51_SCOPE: "bogus",
-            CONF_ELECTRIC_POWER_SENSOR_SCOPE: "bogus",
-        },
+        _nest_advanced(
+            {
+                "scan_interval": 15,
+                "slow_scan_interval": 300,
+                "demo_mode": False,
+                CONF_INPUT_51_SCOPE: "bogus",
+                CONF_ELECTRIC_POWER_SENSOR_SCOPE: "bogus",
+            }
+        ),
     )
 
     assert result["type"] == "form"
@@ -2053,7 +2099,7 @@ async def test_options_flow_thermal_defaults(hass, enable_custom_integrations):
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     schema = result["data_schema"]
-    defaults = schema({})
+    defaults = schema({"advanced_options": {}})["advanced_options"]
 
     assert defaults[CONF_DELTA_T_OFFSET] == 0.0
     assert defaults[CONF_INPUT_51_SCOPE] == "total"
@@ -2189,3 +2235,288 @@ async def test_config_flow_reconfigure_updates_thermal_options(
     assert entry.options[CONF_ELECTRIC_POWER_SENSOR_SCOPE] == "compressor"
     assert entry.options["buh_stage_power_3"] == 1.5
     assert entry.options["some_future_option"] == "keep-me"
+
+
+def _schema_default(schema_dict, key):
+    """Return the default of the schema marker for ``key``."""
+    marker = next(item for item in schema_dict if item.schema == key)
+    return marker.default()
+
+
+def _section_inner_schema(schema_dict):
+    """Return the inner schema dict of the advanced_options section."""
+    section_marker = next(
+        item for item in schema_dict if item.schema == "advanced_options"
+    )
+    return schema_dict[section_marker].schema.schema
+
+
+@pytest.mark.asyncio
+async def test_options_flow_demo_mode_fallback_preserves_current(
+    hass, enable_custom_integrations
+):
+    """A missing demo_mode key keeps the stored value (direct step call)."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "demo_mode": True,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    flow = OptionsFlow(entry)
+    result = await flow.async_step_init(
+        {
+            "scan_interval": 20,
+            "slow_scan_interval": 400,
+            "advanced_options": {},
+        }
+    )
+
+    assert result["type"] == "create_entry"
+    assert result["data"]["demo_mode"] is True
+
+
+@pytest.mark.asyncio
+async def test_options_flow_rejects_non_string_electric_power_sensor(
+    hass, enable_custom_integrations
+):
+    """A non-string electric_power_sensor is rejected, not crashed on."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15, "slow_scan_interval": 300},
+    )
+    entry.add_to_hass(hass)
+
+    flow = OptionsFlow(entry)
+    result = await flow.async_step_init(
+        {
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "advanced_options": {"electric_power_sensor": 123},
+        }
+    )
+
+    assert result["type"] == "form"
+    assert result["errors"]["electric_power_sensor"] == "invalid_entity_id"
+
+
+@pytest.mark.asyncio
+async def test_options_flow_error_form_preserves_submitted_values(
+    hass, enable_custom_integrations
+):
+    """After a validation error the form keeps the submitted values."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15, "slow_scan_interval": 300},
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        _nest_advanced(
+            {
+                "scan_interval": 0,
+                "slow_scan_interval": 777,
+                CONF_DELTA_T_OFFSET: 1.5,
+            }
+        ),
+    )
+
+    assert result["type"] == "form"
+    assert result["errors"]["scan_interval"] == "invalid_scan_interval"
+    schema = result["data_schema"].schema
+    assert _schema_default(schema, "slow_scan_interval") == 777
+    inner = _section_inner_schema(schema)
+    assert _schema_default(inner, CONF_DELTA_T_OFFSET) == 1.5
+
+
+@pytest.mark.asyncio
+async def test_config_flow_user_error_form_preserves_advanced_input(
+    hass, enable_custom_integrations
+):
+    """After a user-step error the advanced section keeps the input."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_USER},
+        data={
+            CONF_HOST: "bad host!",
+            CONF_PORT: 502,
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "advanced_options": {
+                "demo_mode": True,
+                "electric_power_sensor": "sensor.power",
+                CONF_DELTA_T_OFFSET: 2.0,
+            },
+        },
+    )
+
+    assert result["type"] == "form"
+    assert result["errors"][CONF_HOST] == "invalid_host"
+    schema = result["data_schema"].schema
+    assert _schema_default(schema, CONF_HOST) == "bad host!"
+    inner = _section_inner_schema(schema)
+    assert _schema_default(inner, "demo_mode") is True
+    assert _schema_default(inner, "electric_power_sensor") == "sensor.power"
+    assert _schema_default(inner, CONF_DELTA_T_OFFSET) == 2.0
+
+
+@pytest.mark.asyncio
+async def test_config_flow_user_nested_advanced_via_configure(
+    hass, enable_custom_integrations
+):
+    """User step accepts the nested section via the real flow-schema path."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] == "form"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            CONF_HOST: "192.168.1.50",
+            CONF_PORT: 502,
+            "scan_interval": 15,
+            "slow_scan_interval": 300,
+            "advanced_options": {
+                "demo_mode": True,
+                "electric_power_sensor": "  sensor.power  ",
+                CONF_DELTA_T_OFFSET: 1.5,
+            },
+        },
+    )
+
+    assert result["type"] == "create_entry"
+    assert result["data"][CONF_HOST] == "192.168.1.50"
+    assert result["options"]["demo_mode"] is True
+    assert result["options"]["electric_power_sensor"] == "sensor.power"
+    assert result["options"][CONF_DELTA_T_OFFSET] == 1.5
+
+
+@pytest.mark.asyncio
+async def test_config_flow_reauth_nested_advanced_via_configure(
+    hass, enable_custom_integrations
+):
+    """Reauth step accepts the nested section via the real flow-schema path."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15, "electric_power_sensor": "sensor.old"},
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_REAUTH, "entry_id": entry.entry_id},
+    )
+    assert result["type"] == "form"
+
+    with mock.patch.object(
+        hass.config_entries, "async_schedule_reload", new=mock.MagicMock()
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_HOST: "192.168.1.200",
+                CONF_PORT: 502,
+                "scan_interval": 20,
+                "slow_scan_interval": 400,
+                "advanced_options": {
+                    "demo_mode": True,
+                    "electric_power_sensor": "  sensor.new  ",
+                    CONF_DELTA_T_OFFSET: 2.0,
+                },
+            },
+        )
+
+    assert result["type"] == "abort"
+    assert result["reason"] == "reauth_successful"
+    assert entry.options["demo_mode"] is True
+    assert entry.options["electric_power_sensor"] == "sensor.new"
+    assert entry.options[CONF_DELTA_T_OFFSET] == 2.0
+
+
+@pytest.mark.asyncio
+async def test_config_flow_reconfigure_nested_advanced_via_configure(
+    hass, enable_custom_integrations
+):
+    """Reconfigure accepts nested input; explicit empty sensor clears it."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={"scan_interval": 15, "electric_power_sensor": "sensor.power"},
+    )
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={
+            "source": config_entries.SOURCE_RECONFIGURE,
+            "entry_id": entry.entry_id,
+        },
+    )
+    assert result["type"] == "form"
+
+    with mock.patch.object(
+        hass.config_entries, "async_schedule_reload", new=mock.MagicMock()
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {
+                CONF_HOST: "192.168.1.200",
+                CONF_PORT: 502,
+                "scan_interval": 20,
+                "slow_scan_interval": 400,
+                "advanced_options": {
+                    "demo_mode": True,
+                    "electric_power_sensor": "",
+                    CONF_DELTA_T_OFFSET: 3.0,
+                },
+            },
+        )
+
+    assert result["type"] == "abort"
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.options["demo_mode"] is True
+    assert "electric_power_sensor" not in entry.options
+    assert entry.options[CONF_DELTA_T_OFFSET] == 3.0
+
+
+@pytest.mark.asyncio
+async def test_options_flow_defaults_fall_back_to_entry_data(
+    hass, enable_custom_integrations
+):
+    """Values stored only in ``data`` still show as form defaults."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="192.168.1.100:502",
+        data={
+            CONF_HOST: "192.168.1.100",
+            CONF_PORT: 502,
+            "scan_interval": 42,
+            "slow_scan_interval": 4242,
+            "demo_mode": True,
+        },
+        options={},
+    )
+    entry.add_to_hass(hass)
+
+    result = await OptionsFlow(entry).async_step_init(None)
+
+    assert result["type"] == "form"
+    schema = result["data_schema"].schema
+    assert _schema_default(schema, "scan_interval") == 42
+    assert _schema_default(schema, "slow_scan_interval") == 4242
+    assert _schema_default(_section_inner_schema(schema), "demo_mode") is True

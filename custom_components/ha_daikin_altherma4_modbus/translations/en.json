@@ -49,6 +49,12 @@
           "buh_stage_power_4": "Nominal electrical power of backup heater relay K803 in kW. Used only as an estimate.",
           "buh_stage_power_5": "Nominal electrical power of backup heater relay K804 in kW. Used only as an estimate.",
           "buh_stage_power_6": "Nominal electrical power of backup heater relay K805 in kW. Used only as an estimate."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Advanced options",
+            "description": "Demo mode, power sensors, backup heater stages and other rarely needed settings."
+          }
         }
       },
       "reauth": {
@@ -97,6 +103,12 @@
           "buh_stage_power_4": "Nominal electrical power of backup heater relay K803 in kW. Used only as an estimate.",
           "buh_stage_power_5": "Nominal electrical power of backup heater relay K804 in kW. Used only as an estimate.",
           "buh_stage_power_6": "Nominal electrical power of backup heater relay K805 in kW. Used only as an estimate."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Advanced options",
+            "description": "Demo mode, power sensors, backup heater stages and other rarely needed settings."
+          }
         }
       },
       "reconfigure": {
@@ -145,6 +157,12 @@
           "buh_stage_power_4": "Nominal electrical power of backup heater relay K803 in kW. Used only as an estimate.",
           "buh_stage_power_5": "Nominal electrical power of backup heater relay K804 in kW. Used only as an estimate.",
           "buh_stage_power_6": "Nominal electrical power of backup heater relay K805 in kW. Used only as an estimate."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Advanced options",
+            "description": "Demo mode, power sensors, backup heater stages and other rarely needed settings."
+          }
         }
       }
     },
@@ -204,6 +222,12 @@
           "buh_stage_power_4": "Nominal electrical power of backup heater relay K803 in kW. Used only as an estimate.",
           "buh_stage_power_5": "Nominal electrical power of backup heater relay K804 in kW. Used only as an estimate.",
           "buh_stage_power_6": "Nominal electrical power of backup heater relay K805 in kW. Used only as an estimate."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Advanced options",
+            "description": "Demo mode, power sensors, backup heater stages and other rarely needed settings."
+          }
         }
       }
     },
