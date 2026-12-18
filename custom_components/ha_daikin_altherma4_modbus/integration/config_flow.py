@@ -995,9 +995,7 @@ class OptionsFlow(config_entries.OptionsFlow):
                     raise
 
         # Get current values (or the submitted values after a validation error)
-        current_scan_interval = form_options.get(
-            "scan_interval", NORMAL_SCAN_INTERVAL
-        )
+        current_scan_interval = form_options.get("scan_interval", NORMAL_SCAN_INTERVAL)
         current_slow_scan_interval = form_options.get(
             "slow_scan_interval", SLOW_SCAN_INTERVAL
         )
