@@ -193,8 +193,8 @@ async def test_options_flow_refuses_read_only_while_heatup_runs(
         {
             "scan_interval": 5,
             "slow_scan_interval": 30,
-            "demo_mode": True,
             "read_only": True,
+            "advanced_options": {"demo_mode": True},
         },
     )
 

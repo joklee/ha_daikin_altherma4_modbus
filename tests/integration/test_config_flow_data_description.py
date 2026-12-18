@@ -391,11 +391,14 @@ async def test_config_flow_form_structure(monkeypatch):
             "port",
             "scan_interval",
             "slow_scan_interval",
-            "electric_power_sensor",
-            "demo_mode",
         ]
         for field in expected_fields:
             assert field in str(schema), f"Missing field: {field}"
+
+        # Advanced options live in the collapsible section
+        section_schema = schema["advanced_options"].schema.schema
+        for field in ("electric_power_sensor", "demo_mode"):
+            assert field in str(section_schema), f"Missing field: {field}"
 
     except TypeError as e:
         if "data_description" in str(e):

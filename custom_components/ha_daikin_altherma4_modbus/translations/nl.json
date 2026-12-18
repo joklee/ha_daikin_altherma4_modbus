@@ -49,6 +49,12 @@
           "buh_stage_power_4": "Nominaal elektrisch vermogen van backupverwarmerrelais K803 in kW. Alleen als schatting gebruikt.",
           "buh_stage_power_5": "Nominaal elektrisch vermogen van backupverwarmerrelais K804 in kW. Alleen als schatting gebruikt.",
           "buh_stage_power_6": "Nominaal elektrisch vermogen van backupverwarmerrelais K805 in kW. Alleen als schatting gebruikt."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Geavanceerde opties",
+            "description": "Demomodus, vermogenssensoren, backupverwarmingsstappen en andere zelden gebruikte instellingen."
+          }
         }
       },
       "reauth": {
@@ -97,6 +103,12 @@
           "buh_stage_power_4": "Nominaal elektrisch vermogen van backupverwarmerrelais K803 in kW. Alleen als schatting gebruikt.",
           "buh_stage_power_5": "Nominaal elektrisch vermogen van backupverwarmerrelais K804 in kW. Alleen als schatting gebruikt.",
           "buh_stage_power_6": "Nominaal elektrisch vermogen van backupverwarmerrelais K805 in kW. Alleen als schatting gebruikt."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Geavanceerde opties",
+            "description": "Demomodus, vermogenssensoren, backupverwarmingsstappen en andere zelden gebruikte instellingen."
+          }
         }
       },
       "reconfigure": {
@@ -145,6 +157,12 @@
           "buh_stage_power_4": "Nominaal elektrisch vermogen van backupverwarmerrelais K803 in kW. Alleen als schatting gebruikt.",
           "buh_stage_power_5": "Nominaal elektrisch vermogen van backupverwarmerrelais K804 in kW. Alleen als schatting gebruikt.",
           "buh_stage_power_6": "Nominaal elektrisch vermogen van backupverwarmerrelais K805 in kW. Alleen als schatting gebruikt."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Geavanceerde opties",
+            "description": "Demomodus, vermogenssensoren, backupverwarmingsstappen en andere zelden gebruikte instellingen."
+          }
         }
       }
     },
@@ -204,6 +222,12 @@
           "buh_stage_power_4": "Nominaal elektrisch vermogen van backupverwarmerrelais K803 in kW. Alleen als schatting gebruikt.",
           "buh_stage_power_5": "Nominaal elektrisch vermogen van backupverwarmerrelais K804 in kW. Alleen als schatting gebruikt.",
           "buh_stage_power_6": "Nominaal elektrisch vermogen van backupverwarmerrelais K805 in kW. Alleen als schatting gebruikt."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Geavanceerde opties",
+            "description": "Demomodus, vermogenssensoren, backupverwarmingsstappen en andere zelden gebruikte instellingen."
+          }
         }
       }
     },

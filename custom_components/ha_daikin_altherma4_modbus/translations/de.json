@@ -49,6 +49,12 @@
           "buh_stage_power_4": "Nominale elektrische Leistung des Backup-Heizer-Relais K803 in kW. Nur als Schätzung verwendet.",
           "buh_stage_power_5": "Nominale elektrische Leistung des Backup-Heizer-Relais K804 in kW. Nur als Schätzung verwendet.",
           "buh_stage_power_6": "Nominale elektrische Leistung des Backup-Heizer-Relais K805 in kW. Nur als Schätzung verwendet."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Erweiterte Optionen",
+            "description": "Demo-Modus, Leistungssensoren, Backup-Heizer-Stufen und weitere selten benötigte Einstellungen."
+          }
         }
       },
       "reauth": {
@@ -97,6 +103,12 @@
           "buh_stage_power_4": "Nominale elektrische Leistung des Backup-Heizer-Relais K803 in kW. Nur als Schätzung verwendet.",
           "buh_stage_power_5": "Nominale elektrische Leistung des Backup-Heizer-Relais K804 in kW. Nur als Schätzung verwendet.",
           "buh_stage_power_6": "Nominale elektrische Leistung des Backup-Heizer-Relais K805 in kW. Nur als Schätzung verwendet."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Erweiterte Optionen",
+            "description": "Demo-Modus, Leistungssensoren, Backup-Heizer-Stufen und weitere selten benötigte Einstellungen."
+          }
         }
       },
       "reconfigure": {
@@ -145,6 +157,12 @@
           "buh_stage_power_4": "Nominale elektrische Leistung des Backup-Heizer-Relais K803 in kW. Nur als Schätzung verwendet.",
           "buh_stage_power_5": "Nominale elektrische Leistung des Backup-Heizer-Relais K804 in kW. Nur als Schätzung verwendet.",
           "buh_stage_power_6": "Nominale elektrische Leistung des Backup-Heizer-Relais K805 in kW. Nur als Schätzung verwendet."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Erweiterte Optionen",
+            "description": "Demo-Modus, Leistungssensoren, Backup-Heizer-Stufen und weitere selten benötigte Einstellungen."
+          }
         }
       }
     },
@@ -204,6 +222,12 @@
           "buh_stage_power_4": "Nominale elektrische Leistung des Backup-Heizer-Relais K803 in kW. Nur als Schätzung verwendet.",
           "buh_stage_power_5": "Nominale elektrische Leistung des Backup-Heizer-Relais K804 in kW. Nur als Schätzung verwendet.",
           "buh_stage_power_6": "Nominale elektrische Leistung des Backup-Heizer-Relais K805 in kW. Nur als Schätzung verwendet."
+        },
+        "sections": {
+          "advanced_options": {
+            "name": "Erweiterte Optionen",
+            "description": "Demo-Modus, Leistungssensoren, Backup-Heizer-Stufen und weitere selten benötigte Einstellungen."
+          }
         }
       }
     },

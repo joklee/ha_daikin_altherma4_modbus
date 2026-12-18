@@ -4,6 +4,7 @@ import re
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.data_entry_flow import section
 
 try:
     # Module alias: homeassistant declares these as Final (no direct rebinding).
@@ -51,6 +52,62 @@ _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_PORT = 502
 HOSTNAME_PATTERN = re.compile(r"^[A-Za-z0-9-]{1,63}$")
+
+ADVANCED_SECTION_KEY = "advanced_options"
+
+_ADVANCED_SECTION_KEYS = (
+    "demo_mode",
+    "electric_power_sensor",
+    CONF_IMPOSED_POWER_LIMIT_MAX,
+    CONF_DELTA_T_OFFSET,
+    CONF_BSH_POWER,
+    *BUH_STAGE_POWER_KEYS,
+    CONF_INPUT_51_SCOPE,
+    CONF_ELECTRIC_POWER_SENSOR_SCOPE,
+    CONF_BUH_POWER_SENSOR,
+    CONF_BSH_POWER_SENSOR,
+)
+
+
+def _sensor_id(value) -> str:
+    """Return a stripped entity id string, or "" for non-string input."""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _apply_electric_power_sensor(target: dict, advanced: dict) -> None:
+    """Set or clear ``electric_power_sensor`` in ``target`` from ``advanced``.
+
+    Only an explicitly submitted key changes the value: a present but empty
+    (or non-string) value clears it, while a missing key preserves any
+    existing value already present in ``target``.
+    """
+    if "electric_power_sensor" not in advanced:
+        return
+    sensor = _sensor_id(advanced.get("electric_power_sensor"))
+    if sensor:
+        target["electric_power_sensor"] = sensor
+    else:
+        target.pop("electric_power_sensor", None)
+
+
+def _advanced_input(user_input: dict) -> dict:
+    """Flatten the collapsible advanced section back to flat option keys.
+
+    Only known advanced keys are returned. Flat keys are accepted for
+    programmatic/direct step calls that bypass the form schema (e.g.
+    ``async_init`` with ``data=``); real frontend submissions are validated
+    against the schema — always nested, never flat.
+    """
+    values = {}
+    nested = user_input.get(ADVANCED_SECTION_KEY)
+    if isinstance(nested, dict):
+        for key in _ADVANCED_SECTION_KEYS:
+            if key in nested:
+                values[key] = nested[key]
+    for key in _ADVANCED_SECTION_KEYS:
+        if key in user_input:
+            values[key] = user_input[key]
+    return values
 
 
 async def _test_connection(
@@ -175,6 +232,69 @@ def _advanced_option_fields(options: dict) -> dict:
     return fields
 
 
+def _advanced_section(options: dict, include_imposed_limit: bool = True) -> dict:
+    """Return the collapsible advanced-options section for a form schema.
+
+    The section nests its fields under ``ADVANCED_SECTION_KEY`` in the
+    submitted input; ``_advanced_input`` flattens them again.
+    """
+    inner = {
+        vol.Optional("demo_mode", default=options.get("demo_mode", False)): bool,
+        vol.Optional(
+            "electric_power_sensor",
+            default=options.get("electric_power_sensor", ""),
+        ): str,
+    }
+    if include_imposed_limit:
+        inner[
+            vol.Optional(
+                CONF_IMPOSED_POWER_LIMIT_MAX,
+                default=resolve_imposed_power_limit_max(
+                    options.get(
+                        CONF_IMPOSED_POWER_LIMIT_MAX,
+                        DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+                    )
+                ),
+            )
+        ] = vol.All(
+            vol.Coerce(float),
+            vol.Range(min=1, max=IMPOSED_POWER_LIMIT_CONFIG_MAX),
+        )
+    inner.update(_advanced_option_fields(options))
+    return {
+        vol.Required(ADVANCED_SECTION_KEY): section(
+            vol.Schema(inner), {"collapsed": True}
+        )
+    }
+
+
+def _build_user_schema(
+    options: dict,
+    host: str = "",
+    port: int = DEFAULT_PORT,
+    unit_id: int = DEFAULT_UNIT_ID,
+) -> vol.Schema:
+    """Build the schema for the user step, defaulting from ``options``."""
+    fields = {
+        vol.Required(CONF_HOST, default=host): str,
+        vol.Optional(CONF_PORT, default=port): int,
+        vol.Optional(CONF_UNIT_ID, default=unit_id): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=247)
+        ),
+        vol.Optional(
+            "scan_interval",
+            default=options.get("scan_interval", NORMAL_SCAN_INTERVAL),
+        ): int,
+        vol.Optional(
+            "slow_scan_interval",
+            default=options.get("slow_scan_interval", SLOW_SCAN_INTERVAL),
+        ): int,
+        vol.Optional(CONF_READ_ONLY, default=options.get(CONF_READ_ONLY, False)): bool,
+    }
+    fields.update(_advanced_section(options))
+    return vol.Schema(fields)
+
+
 def _build_reauth_schema(
     host: str,
     port: int,
@@ -198,14 +318,9 @@ def _build_reauth_schema(
             "slow_scan_interval",
             default=options.get("slow_scan_interval", SLOW_SCAN_INTERVAL),
         ): int,
-        vol.Optional(
-            "electric_power_sensor",
-            default=options.get("electric_power_sensor", ""),
-        ): str,
-        vol.Optional("demo_mode", default=options.get("demo_mode", False)): bool,
         vol.Optional(CONF_READ_ONLY, default=read_only): bool,
     }
-    fields.update(_advanced_option_fields(options))
+    fields.update(_advanced_section(options, include_imposed_limit=False))
     return vol.Schema(fields)
 
 
@@ -232,14 +347,9 @@ def _build_reconfigure_schema(
             "slow_scan_interval",
             default=options.get("slow_scan_interval", SLOW_SCAN_INTERVAL),
         ): int,
-        vol.Optional(
-            "electric_power_sensor",
-            default=options.get("electric_power_sensor", ""),
-        ): str,
-        vol.Optional("demo_mode", default=options.get("demo_mode", False)): bool,
         vol.Optional(CONF_READ_ONLY, default=read_only): bool,
     }
-    fields.update(_advanced_option_fields(options))
+    fields.update(_advanced_section(options, include_imposed_limit=False))
     return vol.Schema(fields)
 
 
@@ -272,7 +382,11 @@ def _validate_advanced_values(values: dict) -> dict:
             if not 0.0 <= power <= 20.0:
                 errors[key] = "invalid_power"
 
-    for key in (CONF_BUH_POWER_SENSOR, CONF_BSH_POWER_SENSOR):
+    for key in (
+        "electric_power_sensor",
+        CONF_BUH_POWER_SENSOR,
+        CONF_BSH_POWER_SENSOR,
+    ):
         if key in values and not isinstance(values[key], str):
             errors[key] = "invalid_entity_id"
 
@@ -390,29 +504,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self._abort_unsupported_temperature_unit()
 
         errors = {}
-        fields = {
-            vol.Required(CONF_HOST, default=""): str,
-            vol.Optional(CONF_PORT, default=DEFAULT_PORT): int,
-            vol.Optional(CONF_UNIT_ID, default=DEFAULT_UNIT_ID): vol.All(
-                vol.Coerce(int), vol.Range(min=1, max=247)
-            ),
-            vol.Optional("scan_interval", default=NORMAL_SCAN_INTERVAL): int,
-            vol.Optional("slow_scan_interval", default=SLOW_SCAN_INTERVAL): int,
-            vol.Optional("electric_power_sensor", default=""): str,
-            vol.Optional("demo_mode", default=False): bool,
-            vol.Optional(CONF_READ_ONLY, default=False): bool,
-            vol.Optional(
-                CONF_IMPOSED_POWER_LIMIT_MAX,
-                default=DEFAULT_IMPOSED_POWER_LIMIT_MAX,
-            ): vol.All(
-                vol.Coerce(float),
-                vol.Range(min=1, max=IMPOSED_POWER_LIMIT_CONFIG_MAX),
-            ),
-        }
-        fields.update(_advanced_option_fields({}))
-        data_schema = vol.Schema(fields)
+        data_schema = _build_user_schema({})
 
         if user_input is not None:
+            advanced = _advanced_input(user_input)
             host = user_input.get(CONF_HOST, "").strip()
             port = user_input.get(CONF_PORT, DEFAULT_PORT)
             unit_id = user_input.get(CONF_UNIT_ID, DEFAULT_UNIT_ID)
@@ -420,6 +515,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             slow_scan_interval = user_input.get(
                 "slow_scan_interval", SLOW_SCAN_INTERVAL
             )
+            demo_mode = advanced.get("demo_mode", False)
+            read_only = bool(user_input.get(CONF_READ_ONLY, False))
             errors = _validate_common_values(
                 host=host,
                 port=port,
@@ -427,18 +524,30 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 slow_scan_interval=slow_scan_interval,
                 unit_id=unit_id,
             )
-            errors.update(_validate_advanced_values(user_input))
+            errors.update(_validate_advanced_values(advanced))
+
+            # Rebuild the schema from the submitted values so a validation
+            # error does not discard what the user entered.
+            form_options = {
+                **advanced,
+                "scan_interval": scan_interval,
+                "slow_scan_interval": slow_scan_interval,
+                "demo_mode": demo_mode,
+                CONF_READ_ONLY: read_only,
+            }
+            error_schema = _build_user_schema(
+                form_options, host=host, port=port, unit_id=unit_id
+            )
 
             if errors:
                 return self.async_show_form(
                     step_id="user",
-                    data_schema=data_schema,
+                    data_schema=error_schema,
                     errors=errors,
                     last_step=True,
                 )
 
             # Test connection to device (unless in demo mode)
-            demo_mode = user_input.get("demo_mode", False)
             if not demo_mode:
                 connection_ok, error_key = await _test_connection(
                     self.hass, host, port, unit_id
@@ -447,7 +556,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     errors = {CONF_HOST: error_key}
                     return self.async_show_form(
                         step_id="user",
-                        data_schema=data_schema,
+                        data_schema=error_schema,
                         errors=errors,
                         last_step=True,
                     )
@@ -467,16 +576,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "demo_mode": demo_mode,
                 CONF_READ_ONLY: bool(user_input.get(CONF_READ_ONLY, False)),
                 CONF_IMPOSED_POWER_LIMIT_MAX: resolve_imposed_power_limit_max(
-                    user_input.get(
+                    advanced.get(
                         CONF_IMPOSED_POWER_LIMIT_MAX,
                         DEFAULT_IMPOSED_POWER_LIMIT_MAX,
                     )
                 ),
             }
-            electric_power_sensor = user_input.get("electric_power_sensor", "").strip()
-            if electric_power_sensor:
-                options["electric_power_sensor"] = electric_power_sensor
-            _merge_advanced_options(options, user_input)
+            _apply_electric_power_sensor(options, advanced)
+            _merge_advanced_options(options, advanced)
             return self.async_create_entry(
                 title=f"Daikin Altherma 4 ({host})",
                 data=data,
@@ -511,6 +618,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         current_options = dict(config_entry.options)
 
         if user_input is not None:
+            advanced = _advanced_input(user_input)
             host = user_input.get(CONF_HOST, "").strip()
             port = user_input.get(CONF_PORT, DEFAULT_PORT)
             unit_id = user_input.get(CONF_UNIT_ID, current_unit_id)
@@ -518,11 +626,21 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             slow_scan_interval = user_input.get(
                 "slow_scan_interval", SLOW_SCAN_INTERVAL
             )
-            demo_mode = user_input.get(
+            demo_mode = advanced.get(
                 "demo_mode", current_options.get("demo_mode", False)
             )
             read_only = bool(user_input.get(CONF_READ_ONLY, current_read_only))
             enabling_read_only = read_only and not current_read_only
+            # Rebuild the schema from the submitted values so a validation
+            # error does not discard what the user entered.
+            form_options = {
+                **current_options,
+                **advanced,
+                "scan_interval": scan_interval,
+                "slow_scan_interval": slow_scan_interval,
+                "demo_mode": demo_mode,
+                CONF_READ_ONLY: read_only,
+            }
 
             errors = _validate_common_values(
                 host=host,
@@ -531,7 +649,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 slow_scan_interval=slow_scan_interval,
                 unit_id=unit_id,
             )
-            errors.update(_validate_advanced_values(user_input))
+            errors.update(_validate_advanced_values(advanced))
             # A running write service must not be interrupted halfway.
             if (
                 not errors
@@ -543,7 +661,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return self.async_show_form(
                     step_id="reauth",
                     data_schema=_build_reauth_schema(
-                        host, port, unit_id, read_only, current_options
+                        host, port, unit_id, read_only, form_options
                     ),
                     errors=errors,
                 )
@@ -557,7 +675,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     return self.async_show_form(
                         step_id="reauth",
                         data_schema=_build_reauth_schema(
-                            host, port, unit_id, read_only, current_options
+                            host, port, unit_id, read_only, form_options
                         ),
                         errors={CONF_HOST: error_key},
                     )
@@ -582,12 +700,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     DEFAULT_IMPOSED_POWER_LIMIT_MAX,
                 ),
             )
-            electric_power_sensor = user_input.get("electric_power_sensor", "").strip()
-            if electric_power_sensor:
-                new_options["electric_power_sensor"] = electric_power_sensor
-            else:
-                new_options.pop("electric_power_sensor", None)
-            _merge_advanced_options(new_options, user_input)
+            _apply_electric_power_sensor(new_options, advanced)
+            _merge_advanced_options(new_options, advanced)
 
             # Re-check right before flipping the flag: the connection test
             # above yielded, so a write service may have started meanwhile.
@@ -595,7 +709,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return self.async_show_form(
                     step_id="reauth",
                     data_schema=_build_reauth_schema(
-                        host, port, unit_id, read_only, current_options
+                        host, port, unit_id, read_only, form_options
                     ),
                     errors={CONF_READ_ONLY: "read_only_busy"},
                 )
@@ -652,6 +766,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         current_options = dict(reconfigure_entry.options)
 
         if user_input is not None:
+            advanced = _advanced_input(user_input)
             host = user_input.get(CONF_HOST, "").strip()
             port = user_input.get(CONF_PORT, DEFAULT_PORT)
             unit_id = user_input.get(CONF_UNIT_ID, current_unit_id)
@@ -661,6 +776,19 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
             read_only = bool(user_input.get(CONF_READ_ONLY, current_read_only))
             enabling_read_only = read_only and not current_read_only
+            demo_mode = advanced.get(
+                "demo_mode", current_options.get("demo_mode", False)
+            )
+            # Rebuild the schema from the submitted values so a validation
+            # error does not discard what the user entered.
+            form_options = {
+                **current_options,
+                **advanced,
+                "scan_interval": scan_interval,
+                "slow_scan_interval": slow_scan_interval,
+                "demo_mode": demo_mode,
+                CONF_READ_ONLY: read_only,
+            }
 
             errors = _validate_common_values(
                 host=host,
@@ -669,7 +797,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 slow_scan_interval=slow_scan_interval,
                 unit_id=unit_id,
             )
-            errors.update(_validate_advanced_values(user_input))
+            errors.update(_validate_advanced_values(advanced))
             # A running write service must not be interrupted halfway.
             if (
                 not errors
@@ -681,15 +809,12 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return self.async_show_form(
                     step_id="reconfigure",
                     data_schema=_build_reconfigure_schema(
-                        host, port, unit_id, read_only, current_options
+                        host, port, unit_id, read_only, form_options
                     ),
                     errors=errors,
                 )
 
             # Test connection (unless in demo mode)
-            demo_mode = user_input.get(
-                "demo_mode", current_options.get("demo_mode", False)
-            )
             if not demo_mode:
                 connection_ok, error_key = await _test_connection(
                     self.hass, host, port, unit_id
@@ -698,7 +823,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     return self.async_show_form(
                         step_id="reconfigure",
                         data_schema=_build_reconfigure_schema(
-                            host, port, unit_id, read_only, current_options
+                            host, port, unit_id, read_only, form_options
                         ),
                         errors={CONF_HOST: error_key},
                     )
@@ -724,10 +849,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     DEFAULT_IMPOSED_POWER_LIMIT_MAX,
                 )
             )
-            electric_power_sensor = user_input.get("electric_power_sensor", "").strip()
-            if electric_power_sensor:
-                new_options["electric_power_sensor"] = electric_power_sensor
-            _merge_advanced_options(new_options, user_input)
+            _apply_electric_power_sensor(new_options, advanced)
+            _merge_advanced_options(new_options, advanced)
 
             # Re-check right before flipping the flag: the connection test
             # above yielded, so a write service may have started meanwhile.
@@ -735,7 +858,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return self.async_show_form(
                     step_id="reconfigure",
                     data_schema=_build_reconfigure_schema(
-                        host, port, unit_id, read_only, current_options
+                        host, port, unit_id, read_only, form_options
                     ),
                     errors={CONF_READ_ONLY: "read_only_busy"},
                 )
@@ -788,8 +911,16 @@ class OptionsFlow(config_entries.OptionsFlow):
         _LOGGER.debug(f"OptionsFlow step_init. User input: {user_input}")
         current_read_only = entry_value(self._config_entry, CONF_READ_ONLY, False)
         current_options = dict(self._config_entry.options)
+        # Display defaults follow entry_value precedence (options, then
+        # data) so values stored only in data still show in the form.
+        effective_options = {
+            **dict(getattr(self._config_entry, "data", {}) or {}),
+            **current_options,
+        }
+        form_options = effective_options
 
         if user_input is not None:
+            advanced = _advanced_input(user_input)
             scan_interval = user_input.get("scan_interval", NORMAL_SCAN_INTERVAL)
             slow_scan_interval = user_input.get(
                 "slow_scan_interval", SLOW_SCAN_INTERVAL
@@ -798,13 +929,26 @@ class OptionsFlow(config_entries.OptionsFlow):
                 user_input.get(CONF_READ_ONLY, current_read_only)
             )
             enabling_read_only = requested_read_only and not current_read_only
+            demo_mode = advanced.get(
+                "demo_mode", effective_options.get("demo_mode", False)
+            )
+            # Rebuild the schema from the submitted values so a validation
+            # error does not discard what the user entered.
+            form_options = {
+                **effective_options,
+                **advanced,
+                "scan_interval": scan_interval,
+                "slow_scan_interval": slow_scan_interval,
+                "demo_mode": demo_mode,
+                CONF_READ_ONLY: requested_read_only,
+            }
             errors = _validate_common_values(
                 host=None,
                 port=None,
                 scan_interval=scan_interval,
                 slow_scan_interval=slow_scan_interval,
             )
-            errors.update(_validate_advanced_values(user_input))
+            errors.update(_validate_advanced_values(advanced))
 
             # A running write service must not be interrupted halfway.
             if (
@@ -816,17 +960,14 @@ class OptionsFlow(config_entries.OptionsFlow):
 
             # If no errors, proceed with update
             if not errors:
-                electric_power_sensor = user_input.get(
-                    "electric_power_sensor", ""
-                ).strip()
                 options_data = current_options
                 options_data["scan_interval"] = scan_interval
                 options_data["slow_scan_interval"] = slow_scan_interval
-                options_data["demo_mode"] = user_input.get("demo_mode", False)
+                options_data["demo_mode"] = demo_mode
                 options_data[CONF_READ_ONLY] = requested_read_only
                 options_data[CONF_IMPOSED_POWER_LIMIT_MAX] = (
                     resolve_imposed_power_limit_max(
-                        user_input.get(
+                        advanced.get(
                             CONF_IMPOSED_POWER_LIMIT_MAX,
                             entry_value(
                                 self._config_entry,
@@ -836,11 +977,8 @@ class OptionsFlow(config_entries.OptionsFlow):
                         )
                     )
                 )
-                if electric_power_sensor:
-                    options_data["electric_power_sensor"] = electric_power_sensor
-                else:
-                    options_data.pop("electric_power_sensor", None)
-                _merge_advanced_options(options_data, user_input)
+                _apply_electric_power_sensor(options_data, advanced)
+                _merge_advanced_options(options_data, advanced)
 
                 # Flip the live flag synchronously before the flow yields so
                 # no new write service can start while the options are saved.
@@ -856,26 +994,12 @@ class OptionsFlow(config_entries.OptionsFlow):
                         _apply_read_only_now(self._config_entry, False)
                     raise
 
-        # Get current values
-        current_scan_interval = entry_value(
-            self._config_entry, "scan_interval", NORMAL_SCAN_INTERVAL
+        # Get current values (or the submitted values after a validation error)
+        current_scan_interval = form_options.get(
+            "scan_interval", NORMAL_SCAN_INTERVAL
         )
-        current_slow_scan_interval = entry_value(
-            self._config_entry, "slow_scan_interval", SLOW_SCAN_INTERVAL
-        )
-        current_electric_power_sensor = entry_value(
-            self._config_entry, "electric_power_sensor", ""
-        )
-        current_demo_mode = entry_value(self._config_entry, "demo_mode", False)
-        # Sanitize like everywhere else: an invalid stored value must
-        # show the resolved default as the form default, not fail only
-        # on submit.
-        current_imposed_limit_max = resolve_imposed_power_limit_max(
-            entry_value(
-                self._config_entry,
-                CONF_IMPOSED_POWER_LIMIT_MAX,
-                DEFAULT_IMPOSED_POWER_LIMIT_MAX,
-            )
+        current_slow_scan_interval = form_options.get(
+            "slow_scan_interval", SLOW_SCAN_INTERVAL
         )
 
         _LOGGER.debug(
@@ -884,8 +1008,8 @@ class OptionsFlow(config_entries.OptionsFlow):
             "read_only=%s",
             current_scan_interval,
             current_slow_scan_interval,
-            current_electric_power_sensor,
-            current_demo_mode,
+            form_options.get("electric_power_sensor", ""),
+            form_options.get("demo_mode", False),
             current_read_only,
         )
 
@@ -893,19 +1017,11 @@ class OptionsFlow(config_entries.OptionsFlow):
             vol.Optional("scan_interval", default=current_scan_interval): int,
             vol.Optional("slow_scan_interval", default=current_slow_scan_interval): int,
             vol.Optional(
-                "electric_power_sensor", default=current_electric_power_sensor
-            ): str,
-            vol.Optional("demo_mode", default=current_demo_mode): bool,
-            vol.Optional(CONF_READ_ONLY, default=current_read_only): bool,
-            vol.Optional(
-                CONF_IMPOSED_POWER_LIMIT_MAX,
-                default=current_imposed_limit_max,
-            ): vol.All(
-                vol.Coerce(float),
-                vol.Range(min=1, max=IMPOSED_POWER_LIMIT_CONFIG_MAX),
-            ),
+                CONF_READ_ONLY,
+                default=form_options.get(CONF_READ_ONLY, current_read_only),
+            ): bool,
         }
-        fields.update(_advanced_option_fields(current_options))
+        fields.update(_advanced_section(form_options))
         data_schema = vol.Schema(fields)
 
         return self.async_show_form(
