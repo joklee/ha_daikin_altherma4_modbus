@@ -10,6 +10,15 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 
+def _resolve_imposed_stub(value):
+    """Stub for core.const.resolve_imposed_power_limit_max."""
+    try:
+        resolved = float(value)
+    except (TypeError, ValueError):
+        return 20.0
+    return resolved if 1 <= resolved <= 30 else 20.0
+
+
 @pytest.fixture(autouse=True)
 def _restore_module_state():
     """Snapshot & restore ``sys.modules`` for stubbed namespaces.
@@ -292,6 +301,10 @@ def _load_config_flow_module(monkeypatch):
     const_module.CONF_UNIT = "unit"
     const_module.CONF_UNIT_ID = "unit_id"
     const_module.CONF_READ_ONLY = "read_only"
+    const_module.CONF_IMPOSED_POWER_LIMIT_MAX = "imposed_power_limit_max"
+    const_module.DEFAULT_IMPOSED_POWER_LIMIT_MAX = 20
+    const_module.IMPOSED_POWER_LIMIT_CONFIG_MAX = 30
+    const_module.resolve_imposed_power_limit_max = _resolve_imposed_stub
     const_module.DEFAULT_UNIT_ID = 1
     const_module.SLOW_SCAN_INTERVAL = 600
     const_module.NORMAL_SCAN_INTERVAL = 10
@@ -427,6 +440,10 @@ def _load_integration_module(monkeypatch):
     const_module.CONF_UNIT = "unit"
     const_module.CONF_UNIT_ID = "unit_id"
     const_module.CONF_READ_ONLY = "read_only"
+    const_module.CONF_IMPOSED_POWER_LIMIT_MAX = "imposed_power_limit_max"
+    const_module.DEFAULT_IMPOSED_POWER_LIMIT_MAX = 20
+    const_module.IMPOSED_POWER_LIMIT_CONFIG_MAX = 30
+    const_module.resolve_imposed_power_limit_max = _resolve_imposed_stub
     const_module.DEFAULT_UNIT_ID = 1
     const_module.SLOW_SCAN_INTERVAL = 600
     const_module.NORMAL_SCAN_INTERVAL = 10
@@ -660,6 +677,7 @@ async def test_config_flow_user_step_separates_data_and_options(monkeypatch):
             "slow_scan_interval": 900,
             "electric_power_sensor": " sensor.grid_power ",
             "demo_mode": True,
+            "imposed_power_limit_max": 30,
         }
     )
 
@@ -676,6 +694,7 @@ async def test_config_flow_user_step_separates_data_and_options(monkeypatch):
         "electric_power_sensor": "sensor.grid_power",
         "demo_mode": True,
         "read_only": False,
+        "imposed_power_limit_max": 30.0,
     }
 
 
@@ -694,6 +713,7 @@ async def test_options_flow_updates_only_options(monkeypatch):
             "slow_scan_interval": 1200,
             "electric_power_sensor": "sensor.new_power",
             "demo_mode": True,
+            "imposed_power_limit_max": 28,
         }
     )
 
@@ -706,6 +726,7 @@ async def test_options_flow_updates_only_options(monkeypatch):
         "electric_power_sensor": "sensor.new_power",
         "demo_mode": True,
         "read_only": False,
+        "imposed_power_limit_max": 28.0,
     }
     assert entry.data == {"host": "192.168.1.10", "port": 502}
 

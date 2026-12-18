@@ -368,3 +368,82 @@ async def test_options_listener_other_change_does_not_run_recovery():
     manager.set_read_only.assert_awaited_once_with(False)
     cancel.assert_not_awaited()
     recover.assert_not_awaited()
+
+
+async def test_options_listener_reloads_on_imposed_limit_change():
+    """A changed imposed-power-limit max reloads so the entity picks it up."""
+    import custom_components.ha_daikin_altherma4_modbus as integration
+
+    manager = SimpleNamespace(
+        read_only=False,
+        set_read_only=AsyncMock(),
+        imposed_power_limit_max=20.0,
+    )
+    entry = SimpleNamespace(
+        entry_id="entry-id",
+        options={"read_only": False, "imposed_power_limit_max": 30},
+        data={},
+        runtime_data=SimpleNamespace(manager=manager),
+    )
+    hass = SimpleNamespace(
+        config_entries=SimpleNamespace(async_reload=AsyncMock(return_value=True))
+    )
+
+    await integration._async_options_updated(hass, entry)
+
+    hass.config_entries.async_reload.assert_awaited_once_with("entry-id")
+    assert manager.imposed_power_limit_max == 30.0
+
+
+async def test_options_listener_no_reload_when_imposed_limit_unchanged():
+    """Same imposed-power-limit max as applied -> no reload."""
+    import custom_components.ha_daikin_altherma4_modbus as integration
+
+    manager = SimpleNamespace(
+        read_only=False,
+        set_read_only=AsyncMock(),
+        imposed_power_limit_max=30.0,
+    )
+    entry = SimpleNamespace(
+        entry_id="entry-id",
+        options={"read_only": False, "imposed_power_limit_max": 30},
+        data={},
+        runtime_data=SimpleNamespace(manager=manager),
+    )
+    hass = SimpleNamespace(
+        config_entries=SimpleNamespace(async_reload=AsyncMock(return_value=True))
+    )
+
+    await integration._async_options_updated(hass, entry)
+
+    hass.config_entries.async_reload.assert_not_awaited()
+
+
+@pytest.mark.parametrize("reload_outcome", ["false", "raises"])
+async def test_options_listener_keeps_old_max_when_reload_fails(reload_outcome):
+    """A failed reload keeps the applied max so the manager stays
+    consistent with the running entity and the next update retries."""
+    import custom_components.ha_daikin_altherma4_modbus as integration
+
+    manager = SimpleNamespace(
+        read_only=False,
+        set_read_only=AsyncMock(),
+        imposed_power_limit_max=20.0,
+    )
+    entry = SimpleNamespace(
+        entry_id="entry-id",
+        options={"read_only": False, "imposed_power_limit_max": 30},
+        data={},
+        runtime_data=SimpleNamespace(manager=manager),
+    )
+    reload_mock = (
+        AsyncMock(return_value=False)
+        if reload_outcome == "false"
+        else AsyncMock(side_effect=RuntimeError("reload boom"))
+    )
+    hass = SimpleNamespace(config_entries=SimpleNamespace(async_reload=reload_mock))
+
+    await integration._async_options_updated(hass, entry)
+
+    reload_mock.assert_awaited_once_with("entry-id")
+    assert manager.imposed_power_limit_max == 20.0

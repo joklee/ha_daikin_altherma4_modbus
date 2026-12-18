@@ -12,7 +12,8 @@
           "electric_power_sensor": "Externe stroomverbruik sensor Entity ID",
           "demo_mode": "Demo Mode",
           "read_only": "Alleen-lezen modus",
-          "unit_id": "Unit-ID"
+          "unit_id": "Unit-ID",
+          "imposed_power_limit_max": "Max. Vermogenslimiet (kW)"
         },
         "data_description": {
           "host": "IP address of hostname van de Daikin Altherma warmtepomp",
@@ -22,7 +23,8 @@
           "electric_power_sensor": "Optionele Entity ID voor externe stroomverbruik sensor",
           "demo_mode": "Demo mode inschakelen zonder connectie",
           "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar",
-          "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1."
+          "unit_id": "Modbus-unitadres (slave-ID) van de warmtepomp, meestal 1.",
+          "imposed_power_limit_max": "Maximale waarde die de number-entiteit 'Imposed power limit' accepteert, in kW (standaard: 20, max.: 30). Sommige warmtepompen accepteren meer dan de gedocumenteerde 20 kW; hogere waarden werken alleen als het apparaat ze accepteert."
         }
       },
       "reauth": {
@@ -92,14 +94,16 @@
           "slow_scan_interval": "Langzame Scan Interval",
           "electric_power_sensor": "Externe Stroomverbruik Sensor Entity ID",
           "demo_mode": "Demo Mode",
-          "read_only": "Alleen-lezen modus"
+          "read_only": "Alleen-lezen modus",
+          "imposed_power_limit_max": "Max. Vermogenslimiet (kW)"
         },
         "data_description": {
           "scan_interval": "Scan interval in seconde voor normale data",
           "slow_scan_interval": "Scan interval in seconde voor langzame data",
           "electric_power_sensor": "Optionele Entity ID voor externe stroomverbruik sensor",
           "demo_mode": "Demo mode inschakelen zonder connectie",
-          "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar"
+          "read_only": "Alle schrijftoegang tot de warmtepomp blokkeren; entiteiten blijven zichtbaar",
+          "imposed_power_limit_max": "Maximale waarde die de number-entiteit 'Imposed power limit' accepteert, in kW (standaard: 20, max.: 30). Sommige warmtepompen accepteren meer dan de gedocumenteerde 20 kW; hogere waarden werken alleen als het apparaat ze accepteert."
         }
       }
     },
@@ -830,6 +834,9 @@
     },
     "unsupported_option": {
       "message": "Niet-ondersteunde optie {option} voor {register_name}"
+    },
+    "power_limit_above_configured_max": {
+      "message": "Vermogenslimiet {power_limit} kW overschrijdt het geconfigureerde maximum van {configured_max} kW."
     }
   },
   "issues": {
@@ -1011,7 +1018,7 @@
     },
     "set_power_limit": {
       "name": "Vermogenslimiet instellen",
-      "description": "Stel de opgelegde vermogenslimiet in kW in (0-20).",
+      "description": "Stel de opgelegde vermogenslimiet in kW in (0-30, beperkt tot het geconfigureerde maximum).",
       "fields": {
         "config_entry_id": {
           "name": "Configuratie-item",
@@ -1019,7 +1026,7 @@
         },
         "power_limit": {
           "name": "Vermogenslimiet",
-          "description": "Opgelegde vermogenslimiet in kW (0-20)."
+          "description": "Opgelegde vermogenslimiet in kW (0-30, beperkt tot het geconfigureerde maximum)."
         }
       }
     },

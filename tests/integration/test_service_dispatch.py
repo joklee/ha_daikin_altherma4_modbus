@@ -47,13 +47,16 @@ async def _cleanup_tasks():
     _SINGLE_HEATUP_TASKS.clear()
 
 
-async def _setup_demo(hass):
+async def _setup_demo(hass, imposed_power_limit_max=None):
     """Set up a demo entry (registers services via async_setup_entry)."""
+    options = {"scan_interval": 5, "slow_scan_interval": 30, "demo_mode": True}
+    if imposed_power_limit_max is not None:
+        options["imposed_power_limit_max"] = imposed_power_limit_max
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id=f"{HOST}:502:1",
         data={CONF_HOST: HOST, CONF_PORT: 502, CONF_UNIT_ID: 1},
-        options={"scan_interval": 5, "slow_scan_interval": 30, "demo_mode": True},
+        options=options,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id) is True
@@ -131,7 +134,7 @@ def _sync_cases():
             "set_power_limit",
             {"power_limit": 3.5},
             lambda m: m.write_holding_register.assert_called_once_with(
-                "holding_58", 3500
+                "holding_58", 350
             ),
         ),
         (
@@ -231,3 +234,40 @@ async def test_dispatch_start_dhw_single_heatup_via_hass(
     assert entry.entry_id in _SINGLE_HEATUP_TASKS
     assert not _SINGLE_HEATUP_TASKS[entry.entry_id].done()
     await async_cancel_single_heatup(entry.entry_id)
+
+
+async def test_set_power_limit_above_default_max_rejected(
+    hass, enable_custom_integrations
+):
+    """25 kW exceeds the default configured max (20) and must not write."""
+    from homeassistant.exceptions import ServiceValidationError
+
+    entry = await _setup_demo(hass)
+    _, writer = _stub_sync_io(entry)
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            "set_power_limit",
+            {"config_entry_id": entry.entry_id, "power_limit": 25},
+            blocking=True,
+        )
+    writer.write_holding_register.assert_not_called()
+
+
+async def test_set_power_limit_within_configured_max_accepted(
+    hass, enable_custom_integrations
+):
+    """25 kW is accepted when the configured max is raised to 30 kW."""
+    entry = await _setup_demo(hass, imposed_power_limit_max=30)
+    _, writer = _stub_sync_io(entry)
+
+    await hass.services.async_call(
+        DOMAIN,
+        "set_power_limit",
+        {"config_entry_id": entry.entry_id, "power_limit": 25},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    writer.write_holding_register.assert_called_once_with("holding_58", 2500)

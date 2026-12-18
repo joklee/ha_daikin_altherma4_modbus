@@ -27,7 +27,36 @@ CONF_SLOW = "slow"
 CONF_SLOW_SCAN_INTERVAL = "slow_scan_interval"
 CONF_UNIT = "unit"
 CONF_UNIT_ID = "unit_id"
+CONF_IMPOSED_POWER_LIMIT_MAX = "imposed_power_limit_max"
 DEFAULT_UNIT_ID = 1  # Daikin Altherma 4 over a direct TCP link is unit 1
+DEFAULT_IMPOSED_POWER_LIMIT_MAX = 20  # kW, documented register maximum
+# Absolute ceiling for the configurable imposed-power-limit maximum. The
+# documented register range is 0-20 kW, but some heat pumps accept higher
+# values (Pow16 can represent far more); the device itself may still clamp
+# or reject values above its real limit.
+IMPOSED_POWER_LIMIT_CONFIG_MAX = 30  # kW
+
+
+def resolve_imposed_power_limit_max(value) -> float:
+    """Return a safe imposed-power-limit maximum for a stored config value.
+
+    Falls back to the documented default (20 kW) for missing, non-numeric,
+    non-finite, or out-of-range values so a stale/hand-edited config entry
+    can never break entity setup or widen the limit beyond the ceiling.
+    """
+    # Only plain numbers/numeric strings count; anything else (None,
+    # bool, arbitrary objects whose __float__ would silently coerce)
+    # falls back to the default.
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return float(DEFAULT_IMPOSED_POWER_LIMIT_MAX)
+    try:
+        resolved = float(value)
+    except (TypeError, ValueError):
+        return float(DEFAULT_IMPOSED_POWER_LIMIT_MAX)
+    if not (1 <= resolved <= IMPOSED_POWER_LIMIT_CONFIG_MAX):
+        return float(DEFAULT_IMPOSED_POWER_LIMIT_MAX)
+    return resolved
+
 
 SLOW_SCAN_INTERVAL = 30
 NORMAL_SCAN_INTERVAL = 5
@@ -84,6 +113,9 @@ REGISTER_DHW_BOOSTER_HVAC_MODE = "holding_13"  # Domestic Hot Water
 REGISTER_DHW_BOOSTER_SETPOINT = "holding_14"  # DHW Single heat-up setpoint (Manual)
 REGISTER_DHW_BOOSTER_RUNNING = "discrete_19"  # DHW running status
 REGISTER_DHW_BOOSTER_TEMP = "input_43"  # DHW temperature
+
+# Imposed power limit (holding register 58, kW)
+REGISTER_IMPOSED_POWER_LIMIT = "holding_58"
 
 # Register constants for thermal heat output calculation
 REGISTER_FLOW_RATE = "input_49"  # Flow rate in L/min

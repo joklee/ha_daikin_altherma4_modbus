@@ -932,7 +932,7 @@ class TestRemainingServiceHandlers:
         )
         await async_set_power_limit(call)
         mock_runtime_data.coordinator.data_manager.write_holding_register.assert_called_once_with(
-            "holding_58", 3500
+            "holding_58", 350
         )
 
     async def test_set_heating_offset_success(

@@ -12,7 +12,8 @@
           "electric_power_sensor": "External Electric Power Sensor Entity ID",
           "demo_mode": "Demo Mode",
           "read_only": "Read-only Mode",
-          "unit_id": "Unit ID"
+          "unit_id": "Unit ID",
+          "imposed_power_limit_max": "Imposed Power Limit Max (kW)"
         },
         "data_description": {
           "host": "IP address or hostname of the Daikin Altherma heat pump",
@@ -22,7 +23,8 @@
           "electric_power_sensor": "Optional entity ID for external electric power sensor",
           "demo_mode": "Enable demo mode without real connection",
           "read_only": "Block all write access to the heat pump while keeping entities visible",
-          "unit_id": "Modbus unit address (slave ID) of the heat pump, usually 1."
+          "unit_id": "Modbus unit address (slave ID) of the heat pump, usually 1.",
+          "imposed_power_limit_max": "Maximum value the 'Imposed power limit' number entity accepts, in kW (default: 20, max: 30). Some heat pumps accept more than the documented 20 kW; higher values only work if the device accepts them."
         }
       },
       "reauth": {
@@ -92,14 +94,16 @@
           "slow_scan_interval": "Slow Scan Interval",
           "electric_power_sensor": "External Electric Power Sensor Entity ID",
           "demo_mode": "Demo Mode",
-          "read_only": "Read-only Mode"
+          "read_only": "Read-only Mode",
+          "imposed_power_limit_max": "Imposed Power Limit Max (kW)"
         },
         "data_description": {
           "scan_interval": "Scan interval in seconds for normal data",
           "slow_scan_interval": "Scan interval in seconds for slow data",
           "electric_power_sensor": "Optional entity ID for external electric power sensor",
           "demo_mode": "Enable demo mode without real connection",
-          "read_only": "Block all write access to the heat pump while keeping entities visible"
+          "read_only": "Block all write access to the heat pump while keeping entities visible",
+          "imposed_power_limit_max": "Maximum value the 'Imposed power limit' number entity accepts, in kW (default: 20, max: 30). Some heat pumps accept more than the documented 20 kW; higher values only work if the device accepts them."
         }
       }
     },
@@ -833,6 +837,9 @@
     },
     "unsupported_option": {
       "message": "Unsupported option {option} for {register_name}"
+    },
+    "power_limit_above_configured_max": {
+      "message": "Power limit {power_limit} kW exceeds the configured maximum of {configured_max} kW."
     }
   },
   "issues": {
@@ -1018,7 +1025,7 @@
     },
     "set_power_limit": {
       "name": "Set power limit",
-      "description": "Set the imposed power limit in kW (0-20).",
+      "description": "Set the imposed power limit in kW (0-30, limited to the configured maximum).",
       "fields": {
         "config_entry_id": {
           "name": "Config entry",
@@ -1026,7 +1033,7 @@
         },
         "power_limit": {
           "name": "Power limit",
-          "description": "Imposed power limit in kW (0-20)."
+          "description": "Imposed power limit in kW (0-30, limited to the configured maximum)."
         }
       }
     },

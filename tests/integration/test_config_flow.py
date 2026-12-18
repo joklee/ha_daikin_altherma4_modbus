@@ -53,7 +53,36 @@ async def test_config_flow_success(hass, enable_custom_integrations):
         "electric_power_sensor": "sensor.power",
         "demo_mode": True,
         "read_only": False,
+        "imposed_power_limit_max": 20.0,
     }
+
+
+@pytest.mark.asyncio
+async def test_options_flow_form_default_sanitizes_imposed_limit(
+    hass, enable_custom_integrations
+):
+    """An invalid stored imposed limit (250) shows the resolved default
+    (20) as the form default instead of the raw invalid value."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
+        options={
+            "scan_interval": 10,
+            "slow_scan_interval": 600,
+            "demo_mode": False,
+            "imposed_power_limit_max": 250,
+        },
+    )
+
+    result = await OptionsFlow(entry).async_step_init(None)
+
+    assert result["type"] == "form"
+    marker = next(
+        key
+        for key in result["data_schema"].schema
+        if key.schema == "imposed_power_limit_max"
+    )
+    assert marker.default() == 20.0
 
 
 @pytest.mark.asyncio
@@ -1120,6 +1149,7 @@ async def test_config_flow_reauth_empty_electric_power_sensor_not_written(
         "slow_scan_interval": 400,
         "demo_mode": True,
         "read_only": False,
+        "imposed_power_limit_max": 20.0,
     }
     reload_mock.assert_called_once_with(entry.entry_id)
 
@@ -1323,7 +1353,11 @@ async def test_config_flow_reconfigure_success(hass, enable_custom_integrations)
         domain=DOMAIN,
         unique_id="192.168.1.100:502",
         data={CONF_HOST: "192.168.1.100", CONF_PORT: 502},
-        options={"scan_interval": 15, "electric_power_sensor": "sensor.power"},
+        options={
+            "scan_interval": 15,
+            "electric_power_sensor": "sensor.power",
+            "imposed_power_limit_max": 30,
+        },
     )
     entry.add_to_hass(hass)
 
@@ -1359,6 +1393,9 @@ async def test_config_flow_reconfigure_success(hass, enable_custom_integrations)
         "slow_scan_interval": 400,
         "demo_mode": True,
         "read_only": False,
+        # Carried over (normalized) although the reconfigure flow has
+        # no field for it.
+        "imposed_power_limit_max": 30.0,
     }
     assert entry.unique_id == "192.168.1.200:502:1"
     reload_mock.assert_called_once_with(entry.entry_id)

@@ -17,12 +17,16 @@ except ImportError:  # pragma: no cover - fallback only without Home Assistant
     CONF_PORT = "port"
 
 from ..core.const import (
+    CONF_IMPOSED_POWER_LIMIT_MAX,
     CONF_READ_ONLY,
     CONF_UNIT_ID,
+    DEFAULT_IMPOSED_POWER_LIMIT_MAX,
     DEFAULT_UNIT_ID,
     DOMAIN,
+    IMPOSED_POWER_LIMIT_CONFIG_MAX,
     NORMAL_SCAN_INTERVAL,
     SLOW_SCAN_INTERVAL,
+    resolve_imposed_power_limit_max,
 )
 from .config_entry_utils import (
     entry_data_value,
@@ -257,6 +261,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Optional("electric_power_sensor"): str,
                 vol.Optional("demo_mode", default=False): bool,
                 vol.Optional(CONF_READ_ONLY, default=False): bool,
+                vol.Optional(
+                    CONF_IMPOSED_POWER_LIMIT_MAX,
+                    default=DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+                ): vol.All(
+                    vol.Coerce(float),
+                    vol.Range(min=1, max=IMPOSED_POWER_LIMIT_CONFIG_MAX),
+                ),
             }
         )
 
@@ -312,6 +323,12 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "slow_scan_interval": slow_scan_interval,
                 "demo_mode": demo_mode,
                 CONF_READ_ONLY: bool(user_input.get(CONF_READ_ONLY, False)),
+                CONF_IMPOSED_POWER_LIMIT_MAX: resolve_imposed_power_limit_max(
+                    user_input.get(
+                        CONF_IMPOSED_POWER_LIMIT_MAX,
+                        DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+                    )
+                ),
             }
             electric_power_sensor = user_input.get("electric_power_sensor", "").strip()
             if electric_power_sensor:
@@ -407,6 +424,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "slow_scan_interval": slow_scan_interval,
                 "demo_mode": demo_mode,
                 CONF_READ_ONLY: read_only,
+                CONF_IMPOSED_POWER_LIMIT_MAX: resolve_imposed_power_limit_max(
+                    entry_value(
+                        config_entry,
+                        CONF_IMPOSED_POWER_LIMIT_MAX,
+                        DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+                    ),
+                ),
             }
             electric_power_sensor = user_input.get("electric_power_sensor", "").strip()
             if electric_power_sensor:
@@ -528,6 +552,15 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             new_options["slow_scan_interval"] = slow_scan_interval
             new_options["demo_mode"] = demo_mode
             new_options[CONF_READ_ONLY] = read_only
+            # No field in this flow: carry the value over (normalized to
+            # the default when missing/invalid, like reauth).
+            new_options[CONF_IMPOSED_POWER_LIMIT_MAX] = resolve_imposed_power_limit_max(
+                entry_value(
+                    reconfigure_entry,
+                    CONF_IMPOSED_POWER_LIMIT_MAX,
+                    DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+                )
+            )
             electric_power_sensor = user_input.get("electric_power_sensor", "").strip()
             if electric_power_sensor:
                 new_options["electric_power_sensor"] = electric_power_sensor
@@ -621,6 +654,16 @@ class OptionsFlow(config_entries.OptionsFlow):
                     "slow_scan_interval": slow_scan_interval,
                     "demo_mode": user_input.get("demo_mode", False),
                     CONF_READ_ONLY: requested_read_only,
+                    CONF_IMPOSED_POWER_LIMIT_MAX: resolve_imposed_power_limit_max(
+                        user_input.get(
+                            CONF_IMPOSED_POWER_LIMIT_MAX,
+                            entry_value(
+                                self._config_entry,
+                                CONF_IMPOSED_POWER_LIMIT_MAX,
+                                DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+                            ),
+                        )
+                    ),
                 }
                 if electric_power_sensor:
                     options_data["electric_power_sensor"] = electric_power_sensor
@@ -650,6 +693,16 @@ class OptionsFlow(config_entries.OptionsFlow):
             self._config_entry, "electric_power_sensor", ""
         )
         current_demo_mode = entry_value(self._config_entry, "demo_mode", False)
+        # Sanitize like everywhere else: an invalid stored value must
+        # show the resolved default as the form default, not fail only
+        # on submit.
+        current_imposed_limit_max = resolve_imposed_power_limit_max(
+            entry_value(
+                self._config_entry,
+                CONF_IMPOSED_POWER_LIMIT_MAX,
+                DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+            )
+        )
 
         _LOGGER.debug(
             "OptionsFlow showing form. Current values: scan_interval=%s, "
@@ -673,6 +726,13 @@ class OptionsFlow(config_entries.OptionsFlow):
                 ): str,
                 vol.Optional("demo_mode", default=current_demo_mode): bool,
                 vol.Optional(CONF_READ_ONLY, default=current_read_only): bool,
+                vol.Optional(
+                    CONF_IMPOSED_POWER_LIMIT_MAX,
+                    default=current_imposed_limit_max,
+                ): vol.All(
+                    vol.Coerce(float),
+                    vol.Range(min=1, max=IMPOSED_POWER_LIMIT_CONFIG_MAX),
+                ),
             }
         )
 

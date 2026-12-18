@@ -5,13 +5,16 @@ from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
 from .config_flow import ConfigFlow as ConfigFlow
 from .core.const import (
     CONF_HOST,
+    CONF_IMPOSED_POWER_LIMIT_MAX,
     CONF_PORT,
     CONF_READ_ONLY,
     CONF_UNIT_ID,
+    DEFAULT_IMPOSED_POWER_LIMIT_MAX,
     DEFAULT_UNIT_ID,
     DOMAIN,
     NORMAL_SCAN_INTERVAL,
     SLOW_SCAN_INTERVAL,
+    resolve_imposed_power_limit_max,
 )
 from .integration.config_entry_utils import entry_data_value, entry_value
 from .integration.coordinator_manager import CoordinatorManager, UnifiedCoordinator
@@ -45,6 +48,26 @@ async def _async_options_updated(hass, entry) -> None:
     if manager is None:
         return
 
+    # The imposed-power-limit maximum is baked into the number entity at
+    # setup, so a changed value needs a reload; remember the applied
+    # value on the manager to detect the change (absent on managers
+    # created before this option existed -> just record it, no reload).
+    new_imposed_max = resolve_imposed_power_limit_max(
+        entry_value(
+            entry,
+            CONF_IMPOSED_POWER_LIMIT_MAX,
+            DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+        )
+    )
+    previous_imposed_max = getattr(manager, "imposed_power_limit_max", None)
+    if previous_imposed_max is None:
+        # No applied value recorded yet (manager predates this option or
+        # test fake): record without reloading. The value is only
+        # overwritten after a successful reload below, so a failed
+        # reload leaves manager and entity consistent (old value) and
+        # the next options update retries.
+        manager.imposed_power_limit_max = new_imposed_max
+
     read_only = bool(entry_value(entry, CONF_READ_ONLY, False))
     was_read_only = bool(getattr(manager, "read_only", False))
     await manager.set_read_only(read_only)
@@ -64,6 +87,34 @@ async def _async_options_updated(hass, entry) -> None:
                 "after disabling read-only: %s",
                 entry.entry_id,
                 err,
+            )
+
+    if previous_imposed_max is not None and new_imposed_max != previous_imposed_max:
+        _LOGGER.debug(
+            "Imposed power limit max changed (%s -> %s kW); reloading entry %s",
+            previous_imposed_max,
+            new_imposed_max,
+            entry.entry_id,
+        )
+        try:
+            reloaded = await hass.config_entries.async_reload(entry.entry_id)
+        # Keep the old value on failure; the next options update retries.
+        except Exception as err:
+            _LOGGER.warning(
+                "Reload after imposed power limit max change failed for entry %s: %s",
+                entry.entry_id,
+                err,
+            )
+            reloaded = False
+        if reloaded:
+            manager.imposed_power_limit_max = new_imposed_max
+        else:
+            _LOGGER.warning(
+                "Imposed power limit max for entry %s stays at %s kW "
+                "until a reload succeeds (new option value: %s kW)",
+                entry.entry_id,
+                previous_imposed_max,
+                new_imposed_max,
             )
 
 
@@ -182,6 +233,15 @@ async def async_setup_entry(hass, entry) -> bool:
         entry,
         unit_id,
         read_only=read_only,
+    )
+    # Record the applied imposed-power-limit maximum so a later options
+    # change can be detected (and reloaded) by _async_options_updated.
+    manager.imposed_power_limit_max = resolve_imposed_power_limit_max(
+        entry_value(
+            entry,
+            CONF_IMPOSED_POWER_LIMIT_MAX,
+            DEFAULT_IMPOSED_POWER_LIMIT_MAX,
+        )
     )
     normal_coordinator = manager.get_coordinator("normal")
     slow_coordinator = manager.get_coordinator("slow")
