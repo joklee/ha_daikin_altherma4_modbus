@@ -280,8 +280,11 @@ class ModbusMappingTransform:
                         address=address,
                     )
                 else:
-                    _LOGGER.warning(
-                        "%s %s nicht im gelesenen Bereich (%s Bits)",
+                    # Expected for version-gated registers (e.g. discrete 26
+                    # on the v4 map): the batch legitimately stops before
+                    # this address, so skip quietly like register blocks do.
+                    _LOGGER.debug(
+                        "%s %s not in read range (%s bits), skipping",
                         sensor_type.title(),
                         address,
                         len(result),
@@ -299,8 +302,8 @@ class ModbusMappingTransform:
                     address=address,
                 )
             else:
-                _LOGGER.warning(
-                    "%s %s nicht im gelesenen Bereich (%s Bits)",
+                _LOGGER.debug(
+                    "%s %s not in read range (%s bits), skipping",
                     sensor_type.title(),
                     address,
                     len(result.bits),
