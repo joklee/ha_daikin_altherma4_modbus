@@ -1,3 +1,4 @@
+import functools
 import logging
 import math
 from typing import ClassVar
@@ -635,6 +636,54 @@ def detect_operation_mode(coordinator) -> str:
     return MODE_UNKNOWN
 
 
+def _calc_cache(coordinator, entry) -> dict | None:
+    """Per-poll memoization cache for calculated sensors.
+
+    ``coordinator.data`` is replaced on every source-coordinator update, so
+    the data dict's identity is a safe poll epoch: a new dict means a new
+    poll and all calculated values must be recomputed. Entry options are
+    static per config entry but included for correctness. Returns None when
+    the coordinator does not support attribute storage (tests, stubs), in
+    which case callers compute without caching.
+    """
+    data = getattr(coordinator, "data", None)
+    cache = getattr(coordinator, "_calc_cache", None)
+    if (
+        cache is None
+        or cache.get("data") is not data
+        or cache.get("entry") is not entry
+    ):
+        cache = {"data": data, "entry": entry, "values": {}}
+        try:
+            coordinator._calc_cache = cache
+        except (AttributeError, TypeError):
+            return None
+    return cache["values"]
+
+
+def _memoized_per_poll(func):
+    """Memoize a calculate function per coordinator data snapshot.
+
+    Calculated sensors are evaluated by Home Assistant once per entity per
+    poll (``native_value`` and ``extra_state_attributes``), and several
+    entities share the same underlying calculation. Caching per data
+    snapshot computes each value once per poll instead of once per entity.
+    """
+
+    @functools.wraps(func)
+    def wrapper(coordinator, entry=None, *args, **kwargs):
+        cache = _calc_cache(coordinator, entry)
+        if cache is None:
+            return func(coordinator, entry, *args, **kwargs)
+        key = func.__name__
+        if key not in cache:
+            cache[key] = func(coordinator, entry, *args, **kwargs)
+        return cache[key]
+
+    return wrapper
+
+
+@_memoized_per_poll
 def calculate_corrected_delta_t(coordinator, entry=None):
     """Return ``(corrected_delta_t, raw_delta_t, operation_mode)``.
 
@@ -667,6 +716,7 @@ def calculate_corrected_delta_t(coordinator, entry=None):
     return round(corrected, 2), round(raw_delta_t, 2), mode
 
 
+@_memoized_per_poll
 def calculate_buh_power(coordinator, entry) -> dict:
     """Return the BUH electrical power and how it was determined.
 
@@ -731,6 +781,7 @@ def calculate_buh_power(coordinator, entry) -> dict:
     return result
 
 
+@_memoized_per_poll
 def calculate_bsh_power(coordinator, entry) -> dict:
     """Return the BSH (DHW tank booster) electrical power and its source.
 
@@ -779,6 +830,7 @@ def _legacy_electric_power_watts(coordinator, entry) -> float | None:
     return power_raw * 1000
 
 
+@_memoized_per_poll
 def calculate_electrical_power(coordinator, entry) -> dict:
     """Return the electrical power breakdown used by system/compressor CoP."""
     external = _external_electric_power_watts(coordinator, entry)
@@ -851,6 +903,7 @@ def _calculate_cop(heat_power, electric_power) -> float | None:
     return round(heat_power / electric_power, 2)
 
 
+@_memoized_per_poll
 def calculate_thermal_heat_output(coordinator, entry=None):
     """Berechnet die thermische Leistung in W, oder None wenn Daten fehlen.
 
@@ -906,6 +959,7 @@ def _compressor_thermal_heat_output(coordinator, entry):
     return value
 
 
+@_memoized_per_poll
 def calculate_total_thermal_heat_output(coordinator, entry) -> float | None:
     """Compressor thermal output plus BUH heat (resistive, efficiency 1.0).
 
@@ -921,11 +975,13 @@ def calculate_total_thermal_heat_output(coordinator, entry) -> float | None:
     return round(compressor + buh, 2)
 
 
+@_memoized_per_poll
 def calculate_buh_thermal_heat_output(coordinator, entry) -> float | None:
     """BUH heat: electrical power times a fixed efficiency of 1.0."""
     return calculate_buh_power(coordinator, entry)["watts"]
 
 
+@_memoized_per_poll
 def calculate_bsh_thermal_heat_output(coordinator, entry) -> float | None:
     """BSH heat: electrical power times a fixed efficiency of 1.0."""
     return calculate_bsh_power(coordinator, entry)["watts"]

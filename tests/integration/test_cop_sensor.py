@@ -932,6 +932,35 @@ def test_thermal_heat_output_zero_flow_is_real_zero(monkeypatch):
     assert sensor.native_value == 0.0
 
 
+def test_calculate_functions_memoized_per_data_snapshot(monkeypatch):
+    """Calculated values are computed once per coordinator data snapshot.
+
+    Several calculated entities share the same underlying calculation; the
+    per-poll cache must return the same value for repeated calls on one
+    snapshot and recompute once the coordinator data is replaced.
+    """
+    sensor_module = _load_sensor_module(monkeypatch)
+    data = {
+        "input_49": {"value": 10.0},
+        "input_40": {"value": 45.0},
+        "input_42": {"value": 40.0},
+    }
+    coordinator = SimpleNamespace(data=data)
+    entry = SimpleNamespace(data={}, options={})
+
+    first = sensor_module.calculate_thermal_heat_output(coordinator, entry)
+    second = sensor_module.calculate_thermal_heat_output(coordinator, entry)
+    assert first == second
+    # Same snapshot -> cached value, no recompute.
+    assert coordinator._calc_cache["values"]["calculate_thermal_heat_output"] == first
+
+    # New data snapshot -> cache invalidated, value recomputed.
+    coordinator.data = {**data, "input_49": {"value": 20.0}}
+    third = sensor_module.calculate_thermal_heat_output(coordinator, entry)
+    assert third != first
+    assert coordinator._calc_cache["values"]["calculate_thermal_heat_output"] == third
+
+
 def test_delta_t_none_when_flow_temp_missing(monkeypatch):
     """Missing Vorlauf must yield unknown, not -35 K."""
     sensor_module = _load_sensor_module(monkeypatch)
